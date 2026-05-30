@@ -7,6 +7,7 @@
 #include "ui_helpers.h"
 
 ///////////////////// VARIABLES ////////////////////
+lv_anim_t * xuanzhuan_Animation(lv_obj_t * TargetObject, int delay);
 
 // EVENTS
 lv_obj_t * ui____initial_actions0;
@@ -30,12 +31,20 @@ void ui_init(void)
     lv_theme_t * theme = lv_theme_default_init(dispp, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED),
                                                false, LV_FONT_DEFAULT);
     lv_disp_set_theme(dispp, theme);
-    ui_mainui_screen_init();
+    ui_mainpage_screen_init();
+    ui_musicpage_screen_init();
+    ui_wifipage_screen_init();
+    ui_gamepage_screen_init();
+    ui_settingpage_screen_init();
     ui____initial_actions0 = lv_obj_create(NULL);
-    lv_disp_load_scr(ui_mainui);
+    lv_disp_load_scr(ui_mainpage);
 }
 
 void ui_destroy(void)
 {
-    ui_mainui_screen_destroy();
+    ui_mainpage_screen_destroy();
+    ui_musicpage_screen_destroy();
+    ui_wifipage_screen_destroy();
+    ui_gamepage_screen_destroy();
+    ui_settingpage_screen_destroy();
 }

@@ -3,3 +3,9 @@
 // LVGL version: 9.3
 // Project name: SquareLine_Project
 
+#include "ui.h"
+
+void play_pause_event(lv_event_t * e)
+{
+	// Your code here
+}

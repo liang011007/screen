@@ -3,17 +3,19 @@
 // LVGL version: 9.3
 // Project name: SquareLine_Project
 
-#ifndef UI_MAINUI_H
-#define UI_MAINUI_H
+#ifndef UI_GAMEPAGE_H
+#define UI_GAMEPAGE_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// SCREEN: ui_mainui
-extern void ui_mainui_screen_init(void);
-extern void ui_mainui_screen_destroy(void);
-extern lv_obj_t * ui_mainui;
+// SCREEN: ui_gamepage
+extern void ui_gamepage_screen_init(void);
+extern void ui_gamepage_screen_destroy(void);
+extern lv_obj_t * ui_gamepage;
+extern void ui_event_back3(lv_event_t * e);
+extern lv_obj_t * ui_back3;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus
