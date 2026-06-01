@@ -7,7 +7,6 @@
 #include "ui_helpers.h"
 
 ///////////////////// VARIABLES ////////////////////
-lv_anim_t * xuanzhuan_Animation(lv_obj_t * TargetObject, int delay);
 
 // EVENTS
 lv_obj_t * ui____initial_actions0;
@@ -36,6 +35,8 @@ void ui_init(void)
     ui_wifipage_screen_init();
     ui_gamepage_screen_init();
     ui_settingpage_screen_init();
+    ui_weatherpage_screen_init();
+    ui_aboutpage_screen_init();
     ui____initial_actions0 = lv_obj_create(NULL);
     lv_disp_load_scr(ui_mainpage);
 }
@@ -47,4 +48,6 @@ void ui_destroy(void)
     ui_wifipage_screen_destroy();
     ui_gamepage_screen_destroy();
     ui_settingpage_screen_destroy();
+    ui_weatherpage_screen_destroy();
+    ui_aboutpage_screen_destroy();
 }

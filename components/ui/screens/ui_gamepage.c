@@ -13,7 +13,7 @@ void ui_event_back3(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_FADE_OUT, 500, 0, &ui_mainpage_screen_init);
+        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_mainpage_screen_init);
     }
 }
 
@@ -25,12 +25,13 @@ void ui_gamepage_screen_init(void)
     lv_obj_remove_flag(ui_gamepage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_color(ui_gamepage, lv_color_hex(0x4735AC), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_gamepage, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_gamepage, &ui_font_cn24, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_gamepage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_back3 = lv_image_create(ui_gamepage);
     lv_image_set_src(ui_back3, &ui_img_back_png);
     lv_obj_set_width(ui_back3, 40);
     lv_obj_set_height(ui_back3, 40);
+    lv_obj_set_ext_click_area(ui_back3, 10);
     lv_obj_add_flag(ui_back3, LV_OBJ_FLAG_CLICKABLE);     /// Flags
     lv_obj_remove_flag(ui_back3, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_image_recolor(ui_back3, lv_color_hex(0xD4CECE), LV_PART_MAIN | LV_STATE_DEFAULT);

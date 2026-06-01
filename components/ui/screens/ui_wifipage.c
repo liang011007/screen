@@ -19,7 +19,7 @@ void ui_event_back2(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_FADE_OUT, 500, 0, &ui_mainpage_screen_init);
+        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_mainpage_screen_init);
     }
 }
 
@@ -28,7 +28,7 @@ void ui_event_TextArea2(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+        (e);
     }
 }
 
@@ -37,7 +37,7 @@ void ui_event_updatewifi(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-       
+        (e);
     }
 }
 
@@ -48,12 +48,13 @@ void ui_wifipage_screen_init(void)
     ui_wifipage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_wifipage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_image_src(ui_wifipage, &ui_img_bkg_png, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_wifipage, &ui_font_cn24, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_wifipage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_back2 = lv_image_create(ui_wifipage);
     lv_image_set_src(ui_back2, &ui_img_back_png);
     lv_obj_set_width(ui_back2, 40);
     lv_obj_set_height(ui_back2, 40);
+    lv_obj_set_ext_click_area(ui_back2, 10);
     lv_obj_add_flag(ui_back2, LV_OBJ_FLAG_CLICKABLE);     /// Flags
     lv_obj_remove_flag(ui_back2, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_image_recolor(ui_back2, lv_color_hex(0xD4CECE), LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -61,12 +62,12 @@ void ui_wifipage_screen_init(void)
 
     ui_TextArea2 = lv_textarea_create(ui_wifipage);
     lv_obj_set_width(ui_TextArea2, 150);
-    lv_obj_set_height(ui_TextArea2, 50);
+    lv_obj_set_height(ui_TextArea2, LV_SIZE_CONTENT);    /// 50
     lv_obj_set_x(ui_TextArea2, 130);
     lv_obj_set_y(ui_TextArea2, 40);
     lv_obj_set_style_text_align(ui_TextArea2, LV_ALIGN_CENTER, 0);
-    lv_textarea_set_text(ui_TextArea2, "请输入...");
-    lv_textarea_set_placeholder_text(ui_TextArea2, "Placeholder...");
+    lv_textarea_set_placeholder_text(ui_TextArea2, "请输入...");
+    lv_textarea_set_one_line(ui_TextArea2, true);
 
     ui_wifissid = lv_label_create(ui_wifipage);
     lv_obj_set_height(ui_wifissid, 25);
@@ -86,12 +87,13 @@ void ui_wifipage_screen_init(void)
 
     ui_TextArea1 = lv_textarea_create(ui_wifipage);
     lv_obj_set_width(ui_TextArea1, 150);
-    lv_obj_set_height(ui_TextArea1, 50);
+    lv_obj_set_height(ui_TextArea1, LV_SIZE_CONTENT);    /// 50
     lv_obj_set_x(ui_TextArea1, 130);
     lv_obj_set_y(ui_TextArea1, 110);
     lv_obj_set_style_text_align(ui_TextArea1, LV_ALIGN_CENTER, 0);
-    lv_textarea_set_text(ui_TextArea1, "请输入...");
-    lv_textarea_set_placeholder_text(ui_TextArea1, "Placeholder...");
+    lv_textarea_set_placeholder_text(ui_TextArea1, "请输入...");
+    lv_textarea_set_one_line(ui_TextArea1, true);
+    lv_textarea_set_password_mode(ui_TextArea1, true);
 
     ui_updatewifi = lv_button_create(ui_wifipage);
     lv_obj_set_width(ui_updatewifi, 100);

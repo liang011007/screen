@@ -6,27 +6,30 @@
 #include "../ui.h"
 
 lv_obj_t * ui_mainpage = NULL;
-lv_obj_t * ui_choicepage = NULL;
-lv_obj_t * ui_Image2 = NULL;
+lv_obj_t * ui_musicui = NULL;
+lv_obj_t * ui_wifiui = NULL;
 lv_obj_t * ui_yinliang = NULL;
 lv_obj_t * ui_yinliangdaxiao = NULL;
-lv_obj_t * ui_choice = NULL;
+lv_obj_t * ui_gameui = NULL;
+lv_obj_t * ui_weatherui = NULL;
+lv_obj_t * ui_aboutui = NULL;
+lv_obj_t * ui_Image4 = NULL;
 // event funtions
-void ui_event_choicepage(lv_event_t * e)
+void ui_event_musicui(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_musicpage, LV_SCR_LOAD_ANIM_MOVE_LEFT, 500, 0, &ui_musicpage_screen_init);
+        _ui_screen_change(&ui_musicpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_musicpage_screen_init);
     }
 }
 
-void ui_event_Image2(lv_event_t * e)
+void ui_event_wifiui(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_wifipage, LV_SCR_LOAD_ANIM_MOVE_LEFT, 500, 0, &ui_wifipage_screen_init);
+        _ui_screen_change(&ui_wifipage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_wifipage_screen_init);
     }
 }
 
@@ -39,13 +42,40 @@ void ui_event_yinliang(lv_event_t * e)
     }
 }
 
-void ui_event_choice(lv_event_t * e)
+void ui_event_gameui(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
 
-    // if(event_code == LV_EVENT_VALUE_CHANGED) {
-    //     _ui_image_set_property(ui_choicepage, _UI_IMAGE_PROPERTY_IMAGE, &ui_img_youxitianchong_png);
-    // }
+    if(event_code == LV_EVENT_CLICKED) {
+        _ui_screen_change(&ui_gamepage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_gamepage_screen_init);
+    }
+}
+
+void ui_event_weatherui(lv_event_t * e)
+{
+    lv_event_code_t event_code = lv_event_get_code(e);
+
+    if(event_code == LV_EVENT_CLICKED) {
+        _ui_screen_change(&ui_weatherpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_weatherpage_screen_init);
+    }
+}
+
+void ui_event_aboutui(lv_event_t * e)
+{
+    lv_event_code_t event_code = lv_event_get_code(e);
+
+    if(event_code == LV_EVENT_CLICKED) {
+        _ui_screen_change(&ui_aboutpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_aboutpage_screen_init);
+    }
+}
+
+void ui_event_Image4(lv_event_t * e)
+{
+    lv_event_code_t event_code = lv_event_get_code(e);
+
+    if(event_code == LV_EVENT_CLICKED) {
+        _ui_screen_change(&ui_settingpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_settingpage_screen_init);
+    }
 }
 
 // build funtions
@@ -55,31 +85,32 @@ void ui_mainpage_screen_init(void)
     ui_mainpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_mainpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_image_src(ui_mainpage, &ui_img_bkg_png, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_mainpage, &ui_font_cn24, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_mainpage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     lv_obj_set_style_bg_image_src(ui_mainpage, &ui_img_bkg_png, LV_PART_SCROLLBAR | LV_STATE_DEFAULT);
 
-    ui_choicepage = lv_image_create(ui_mainpage);
-    lv_image_set_src(ui_choicepage, &ui_img_yinlebofangqi_png);
-    lv_obj_set_width(ui_choicepage, 50);
-    lv_obj_set_height(ui_choicepage, 50);
-    lv_obj_set_x(ui_choicepage, 29);
-    lv_obj_set_y(ui_choicepage, 92);
-    lv_obj_set_align(ui_choicepage, LV_ALIGN_CENTER);
-    lv_obj_add_flag(ui_choicepage, LV_OBJ_FLAG_CLICKABLE);     /// Flags
-    lv_obj_remove_flag(ui_choicepage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
-    lv_image_set_scale(ui_choicepage, 40);
+    ui_musicui = lv_image_create(ui_mainpage);
+    lv_image_set_src(ui_musicui, &ui_img_yinlebofangqi_png);
+    lv_obj_set_width(ui_musicui, 50);
+    lv_obj_set_height(ui_musicui, 50);
+    lv_obj_set_x(ui_musicui, -123);
+    lv_obj_set_y(ui_musicui, 36);
+    lv_obj_set_align(ui_musicui, LV_ALIGN_CENTER);
+    lv_obj_add_flag(ui_musicui, LV_OBJ_FLAG_CLICKABLE);     /// Flags
+    lv_obj_remove_flag(ui_musicui, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_image_set_scale(ui_musicui, 40);
 
-    ui_Image2 = lv_image_create(ui_mainpage);
-    lv_image_set_src(ui_Image2, &ui_img_wifi_png);
-    lv_obj_set_width(ui_Image2, 30);
-    lv_obj_set_height(ui_Image2, 30);
-    lv_obj_set_x(ui_Image2, 139);
-    lv_obj_set_y(ui_Image2, -100);
-    lv_obj_set_align(ui_Image2, LV_ALIGN_CENTER);
-    lv_obj_add_flag(ui_Image2, LV_OBJ_FLAG_CLICKABLE);     /// Flags
-    lv_obj_remove_flag(ui_Image2, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
-    lv_image_set_scale(ui_Image2, 30);
+    ui_wifiui = lv_image_create(ui_mainpage);
+    lv_image_set_src(ui_wifiui, &ui_img_wifi_png);
+    lv_obj_set_width(ui_wifiui, 30);
+    lv_obj_set_height(ui_wifiui, 30);
+    lv_obj_set_x(ui_wifiui, -10);
+    lv_obj_set_y(ui_wifiui, 10);
+    lv_obj_set_align(ui_wifiui, LV_ALIGN_TOP_RIGHT);
+    lv_obj_set_ext_click_area(ui_wifiui, 10);
+    lv_obj_add_flag(ui_wifiui, LV_OBJ_FLAG_CLICKABLE);     /// Flags
+    lv_obj_remove_flag(ui_wifiui, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_image_set_scale(ui_wifiui, 30);
 
     ui_yinliang = lv_image_create(ui_mainpage);
     lv_image_set_src(ui_yinliang, &ui_img_800651871);
@@ -98,32 +129,66 @@ void ui_mainpage_screen_init(void)
                                                                                                     LV_ANIM_OFF);
     lv_obj_set_width(ui_yinliangdaxiao, 150);
     lv_obj_set_height(ui_yinliangdaxiao, 10);
-    lv_obj_set_x(ui_yinliangdaxiao, 1);
-    lv_obj_set_y(ui_yinliangdaxiao, -83);
+    lv_obj_set_x(ui_yinliangdaxiao, -69);
+    lv_obj_set_y(ui_yinliangdaxiao, -38);
     lv_obj_set_align(ui_yinliangdaxiao, LV_ALIGN_CENTER);
     lv_obj_add_flag(ui_yinliangdaxiao, LV_OBJ_FLAG_HIDDEN);     /// Flags
 
     //Compensating for LVGL9.1 draw crash with bar/slider max value when top-padding is nonzero and right-padding is 0
     if(lv_obj_get_style_pad_top(ui_yinliangdaxiao, LV_PART_MAIN) > 0) lv_obj_set_style_pad_right(ui_yinliangdaxiao,
                                                                                                      lv_obj_get_style_pad_right(ui_yinliangdaxiao, LV_PART_MAIN) + 1, LV_PART_MAIN);
-    ui_choice = lv_roller_create(ui_mainpage);
-    lv_roller_set_options(ui_choice, "音乐\n游戏\n天气\n设置", LV_ROLLER_MODE_NORMAL);
-    lv_obj_set_width(ui_choice, 100);
-    lv_obj_set_height(ui_choice, 50);
-    lv_obj_set_align(ui_choice, LV_ALIGN_BOTTOM_RIGHT);
-    lv_obj_set_style_bg_color(ui_choice, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(ui_choice, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_border_width(ui_choice, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    ui_gameui = lv_image_create(ui_mainpage);
+    lv_image_set_src(ui_gameui, &ui_img_youxitianchong_png);
+    lv_obj_set_width(ui_gameui, 50);
+    lv_obj_set_height(ui_gameui, 50);
+    lv_obj_set_x(ui_gameui, -39);
+    lv_obj_set_y(ui_gameui, 39);
+    lv_obj_set_align(ui_gameui, LV_ALIGN_CENTER);
+    lv_obj_add_flag(ui_gameui, LV_OBJ_FLAG_CLICKABLE);     /// Flags
+    lv_obj_remove_flag(ui_gameui, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_image_set_scale(ui_gameui, 50);
 
-    lv_obj_set_style_text_color(ui_choice, lv_color_hex(0x000000), LV_PART_SELECTED | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_opa(ui_choice, 255, LV_PART_SELECTED | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_color(ui_choice, lv_color_hex(0xFFFFFF), LV_PART_SELECTED | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(ui_choice, 0, LV_PART_SELECTED | LV_STATE_DEFAULT);
+    ui_weatherui = lv_image_create(ui_mainpage);
+    lv_image_set_src(ui_weatherui, &ui_img_tianqi_png);
+    lv_obj_set_width(ui_weatherui, 50);
+    lv_obj_set_height(ui_weatherui, 50);
+    lv_obj_set_x(ui_weatherui, 47);
+    lv_obj_set_y(ui_weatherui, 37);
+    lv_obj_set_align(ui_weatherui, LV_ALIGN_CENTER);
+    lv_obj_add_flag(ui_weatherui, LV_OBJ_FLAG_CLICKABLE);     /// Flags
+    lv_obj_remove_flag(ui_weatherui, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_image_set_scale(ui_weatherui, 50);
 
-    lv_obj_add_event_cb(ui_choicepage, ui_event_choicepage, LV_EVENT_ALL, NULL);
-    lv_obj_add_event_cb(ui_Image2, ui_event_Image2, LV_EVENT_ALL, NULL);
+    ui_aboutui = lv_image_create(ui_mainpage);
+    lv_image_set_src(ui_aboutui, &ui_img_guanyuwomen_png);
+    lv_obj_set_width(ui_aboutui, 50);
+    lv_obj_set_height(ui_aboutui, 50);
+    lv_obj_set_x(ui_aboutui, 123);
+    lv_obj_set_y(ui_aboutui, 40);
+    lv_obj_set_align(ui_aboutui, LV_ALIGN_CENTER);
+    lv_obj_add_flag(ui_aboutui, LV_OBJ_FLAG_CLICKABLE);     /// Flags
+    lv_obj_remove_flag(ui_aboutui, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_image_set_scale(ui_aboutui, 50);
+
+    ui_Image4 = lv_image_create(ui_mainpage);
+    lv_image_set_src(ui_Image4, &ui_img_846420454);
+    lv_obj_set_width(ui_Image4, 30);
+    lv_obj_set_height(ui_Image4, 30);
+    lv_obj_set_x(ui_Image4, -70);
+    lv_obj_set_y(ui_Image4, 10);
+    lv_obj_set_align(ui_Image4, LV_ALIGN_TOP_RIGHT);
+    lv_obj_set_ext_click_area(ui_Image4, 10);
+    lv_obj_add_flag(ui_Image4, LV_OBJ_FLAG_CLICKABLE);     /// Flags
+    lv_obj_remove_flag(ui_Image4, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_image_set_scale(ui_Image4, 30);
+
+    lv_obj_add_event_cb(ui_musicui, ui_event_musicui, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_wifiui, ui_event_wifiui, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_yinliang, ui_event_yinliang, LV_EVENT_ALL, NULL);
-    lv_obj_add_event_cb(ui_choice, ui_event_choice, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_gameui, ui_event_gameui, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_weatherui, ui_event_weatherui, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_aboutui, ui_event_aboutui, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_Image4, ui_event_Image4, LV_EVENT_ALL, NULL);
 
 }
 
@@ -133,10 +198,13 @@ void ui_mainpage_screen_destroy(void)
 
     // NULL screen variables
     ui_mainpage = NULL;
-    ui_choicepage = NULL;
-    ui_Image2 = NULL;
+    ui_musicui = NULL;
+    ui_wifiui = NULL;
     ui_yinliang = NULL;
     ui_yinliangdaxiao = NULL;
-    ui_choice = NULL;
+    ui_gameui = NULL;
+    ui_weatherui = NULL;
+    ui_aboutui = NULL;
+    ui_Image4 = NULL;
 
 }

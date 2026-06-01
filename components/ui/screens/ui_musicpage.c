@@ -24,7 +24,7 @@ void ui_event_back(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_FADE_OUT, 500, 0, &ui_mainpage_screen_init);
+        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_mainpage_screen_init);
     }
 }
 
@@ -33,7 +33,7 @@ void ui_event_prevbtn(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+        (e);
     }
 }
 
@@ -42,7 +42,7 @@ void ui_event_nextbtn(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-       
+        (e);
     }
 }
 
@@ -51,7 +51,7 @@ void ui_event_mode(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+        (e);
     }
 }
 
@@ -69,7 +69,7 @@ void ui_event_musiclist(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+        (e);
     }
 }
 
@@ -79,7 +79,7 @@ void ui_musicpage_screen_init(void)
 {
     ui_musicpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_musicpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
-    lv_obj_set_style_text_font(ui_musicpage, &ui_font_cn24, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_musicpage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_musicbody = lv_obj_create(ui_musicpage);
     lv_obj_remove_style_all(ui_musicbody);
@@ -95,6 +95,7 @@ void ui_musicpage_screen_init(void)
     lv_image_set_src(ui_back, &ui_img_back_png);
     lv_obj_set_width(ui_back, 40);
     lv_obj_set_height(ui_back, 40);
+    lv_obj_set_ext_click_area(ui_back, 10);
     lv_obj_add_flag(ui_back, LV_OBJ_FLAG_CLICKABLE);     /// Flags
     lv_obj_remove_flag(ui_back, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_image_recolor(ui_back, lv_color_hex(0xD4CECE), LV_PART_MAIN | LV_STATE_DEFAULT);

@@ -13,7 +13,7 @@ void ui_event_back4(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_FADE_OUT, 500, 0, &ui_mainpage_screen_init);
+        _ui_screen_change(&ui_mainpage, LV_SCR_LOAD_ANIM_NONE, 500, 0, &ui_mainpage_screen_init);
     }
 }
 
@@ -24,12 +24,13 @@ void ui_settingpage_screen_init(void)
     ui_settingpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_settingpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_image_src(ui_settingpage, &ui_img_bkg_png, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_settingpage, &ui_font_cn24, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_settingpage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_back4 = lv_image_create(ui_settingpage);
     lv_image_set_src(ui_back4, &ui_img_back_png);
     lv_obj_set_width(ui_back4, 40);
     lv_obj_set_height(ui_back4, 40);
+    lv_obj_set_ext_click_area(ui_back4, 10);
     lv_obj_add_flag(ui_back4, LV_OBJ_FLAG_CLICKABLE);     /// Flags
     lv_obj_remove_flag(ui_back4, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_image_recolor(ui_back4, lv_color_hex(0xD4CECE), LV_PART_MAIN | LV_STATE_DEFAULT);

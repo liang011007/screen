@@ -23,6 +23,8 @@ extern "C" {
 #include "screens/ui_wifipage.h"
 #include "screens/ui_gamepage.h"
 #include "screens/ui_settingpage.h"
+#include "screens/ui_weatherpage.h"
+#include "screens/ui_aboutpage.h"
 
 ///////////////////// VARIABLES ////////////////////
 
@@ -37,6 +39,9 @@ LV_IMG_DECLARE(ui_img_yinlebofangqi_png);    // assets/yinlebofangqi.png
 LV_IMG_DECLARE(ui_img_wifi_png);    // assets/wifi.png
 LV_IMG_DECLARE(ui_img_800651871);    // assets/24gl-volumeHigh.png
 LV_IMG_DECLARE(ui_img_youxitianchong_png);    // assets/youxitianchong.png
+LV_IMG_DECLARE(ui_img_tianqi_png);    // assets/tianqi.png
+LV_IMG_DECLARE(ui_img_guanyuwomen_png);    // assets/guanyuwomen.png
+LV_IMG_DECLARE(ui_img_846420454);    // assets/a-shezhi-shucaidanshezhi.png
 LV_IMG_DECLARE(ui_img_musicbkg_png);    // assets/musicbkg.png
 LV_IMG_DECLARE(ui_img_back_png);    // assets/back.png
 LV_IMG_DECLARE(ui_img_fengmian_png);    // assets/fengmian.png
@@ -47,7 +52,7 @@ LV_IMG_DECLARE(ui_img_zanting_png);    // assets/zanting.png
 LV_IMG_DECLARE(ui_img_yinleliebiao_png);    // assets/yinleliebiao.png
 
 // FONTS
-LV_FONT_DECLARE(ui_font_cn24);
+LV_FONT_DECLARE(ui_font_cn20);
 
 // UI INIT
 void ui_init(void);

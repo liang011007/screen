@@ -23,6 +23,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/esp_audio_codec:
+    component_hash: 16e2880dbdd5a72264051f750f33a6e5a38fd25621c83e3a32a85a152d2d2643
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 2.5.0
   espressif/esp_lcd_ili9341:
     component_hash: 0baab584e0e490511d6bdbae6aa045130424d732ecdaad6cd1d3bd3c0abe2c30
     dependencies:
@@ -60,9 +70,10 @@ dependencies:
     version: 9.5.0
 direct_dependencies:
 - atanisoft/esp_lcd_touch_xpt2046
+- espressif/esp_audio_codec
 - espressif/esp_lcd_ili9341
 - idf
 - lvgl/lvgl
-manifest_hash: 7cc9868ebca99da9e0b96051de3908d9ca78dbc5bf4f9cbcf01b63ef8e66b02d
+manifest_hash: faf53bab495167e3e5692e5626801f791ae5eb6b9387ba39fa94138a2b427fa1
 target: esp32s3
 version: 3.0.0

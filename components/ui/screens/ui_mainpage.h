@@ -14,15 +14,21 @@ extern "C" {
 extern void ui_mainpage_screen_init(void);
 extern void ui_mainpage_screen_destroy(void);
 extern lv_obj_t * ui_mainpage;
-extern void ui_event_choicepage(lv_event_t * e);
-extern lv_obj_t * ui_choicepage;
-extern void ui_event_Image2(lv_event_t * e);
-extern lv_obj_t * ui_Image2;
+extern void ui_event_musicui(lv_event_t * e);
+extern lv_obj_t * ui_musicui;
+extern void ui_event_wifiui(lv_event_t * e);
+extern lv_obj_t * ui_wifiui;
 extern void ui_event_yinliang(lv_event_t * e);
 extern lv_obj_t * ui_yinliang;
 extern lv_obj_t * ui_yinliangdaxiao;
-extern void ui_event_choice(lv_event_t * e);
-extern lv_obj_t * ui_choice;
+extern void ui_event_gameui(lv_event_t * e);
+extern lv_obj_t * ui_gameui;
+extern void ui_event_weatherui(lv_event_t * e);
+extern lv_obj_t * ui_weatherui;
+extern void ui_event_aboutui(lv_event_t * e);
+extern lv_obj_t * ui_aboutui;
+extern void ui_event_Image4(lv_event_t * e);
+extern lv_obj_t * ui_Image4;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus
