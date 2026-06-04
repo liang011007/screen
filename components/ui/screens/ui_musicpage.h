@@ -20,7 +20,6 @@ extern lv_obj_t * ui_back;
 extern lv_obj_t * ui_title;
 extern lv_obj_t * ui_fengminbody;
 extern lv_obj_t * ui_fengmian;
-extern lv_obj_t * ui_geci;
 extern lv_obj_t * ui_playbar;
 extern void ui_event_prevbtn(lv_event_t * e);
 extern lv_obj_t * ui_prevbtn;
@@ -32,6 +31,9 @@ extern void ui_event_play(lv_event_t * e);
 extern lv_obj_t * ui_play;
 extern void ui_event_musiclist(lv_event_t * e);
 extern lv_obj_t * ui_musiclist;
+extern lv_obj_t * ui_Label2;
+extern lv_obj_t * ui_Label3;
+extern lv_obj_t * ui_Slider1;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

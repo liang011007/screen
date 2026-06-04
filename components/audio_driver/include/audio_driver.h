@@ -7,8 +7,8 @@
 #include "hal/gpio_types.h"
 
 #define AUDIO_DIN_PIN   GPIO_NUM_8
-#define AUDIO_BCLK_PIN  GPIO_NUM_9
-#define AUDIO_WS_PIN    GPIO_NUM_10
+#define AUDIO_BCLK_PIN  GPIO_NUM_2
+#define AUDIO_WS_PIN    GPIO_NUM_1
 
 #ifdef __cplusplus
 extern "C" {

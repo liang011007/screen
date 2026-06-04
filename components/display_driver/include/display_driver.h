@@ -3,14 +3,14 @@
 #include "esp_lcd_types.h"
 #include "esp_lcd_touch.h"
 
-#define SPI_CLK_PIN        15 
-#define SPI_MOSI_PIN       4
-#define SPI_MISO_PIN       5
-#define SPI_DC_PIN         17 
-#define SPI_RST_PIN        16 
-#define SPI_BK_LIGHT_PIN   18 
-#define SPI_LCD_CS_PIN     6 
-#define SPI_TOUCH_CS_PIN   7 
+#define SPI_CLK_PIN        12
+#define SPI_MOSI_PIN       11
+#define SPI_MISO_PIN       13
+#define SPI_DC_PIN         6
+#define SPI_RST_PIN        5
+#define SPI_BK_LIGHT_PIN   7
+#define SPI_LCD_CS_PIN     4 
+#define SPI_TOUCH_CS_PIN   15
 #define LCD_BK_LIGHT_OFF_LEVEL 0
 #define LCD_BK_LIGHT_ON_LEVEL  !LCD_BK_LIGHT_OFF_LEVEL
 #define SPI_LCD_HZ          40 * 1000 * 1000  // 40 MHz

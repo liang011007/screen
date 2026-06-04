@@ -11,13 +11,15 @@ lv_obj_t * ui_back = NULL;
 lv_obj_t * ui_title = NULL;
 lv_obj_t * ui_fengminbody = NULL;
 lv_obj_t * ui_fengmian = NULL;
-lv_obj_t * ui_geci = NULL;
 lv_obj_t * ui_playbar = NULL;
 lv_obj_t * ui_prevbtn = NULL;
 lv_obj_t * ui_nextbtn = NULL;
 lv_obj_t * ui_mode = NULL;
 lv_obj_t * ui_play = NULL;
 lv_obj_t * ui_musiclist = NULL;
+lv_obj_t * ui_Label2 = NULL;
+lv_obj_t * ui_Label3 = NULL;
+lv_obj_t * ui_Slider1 = NULL;
 // event funtions
 void ui_event_back(lv_event_t * e)
 {
@@ -33,7 +35,7 @@ void ui_event_prevbtn(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        (e);
+        
     }
 }
 
@@ -42,7 +44,7 @@ void ui_event_nextbtn(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        (e);
+        
     }
 }
 
@@ -51,7 +53,7 @@ void ui_event_mode(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        (e);
+        
     }
 }
 
@@ -69,7 +71,7 @@ void ui_event_musiclist(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        (e);
+        
     }
 }
 
@@ -128,17 +130,6 @@ void ui_musicpage_screen_init(void)
     lv_obj_remove_flag(ui_fengmian, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_image_set_rotation(ui_fengmian, 3);
     lv_image_set_scale(ui_fengmian, 60);
-
-    ui_geci = lv_label_create(ui_musicbody);
-    lv_obj_set_width(ui_geci, 200);
-    lv_obj_set_height(ui_geci, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_geci, 0);
-    lv_obj_set_y(ui_geci, -10);
-    lv_obj_set_align(ui_geci, LV_ALIGN_BOTTOM_MID);
-    lv_label_set_text(ui_geci, "故事的小黄花");
-    lv_obj_set_style_text_color(ui_geci, lv_color_hex(0xE0E0E0), LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_opa(ui_geci, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_align(ui_geci, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_playbar = lv_obj_create(ui_musicpage);
     lv_obj_remove_style_all(ui_playbar);
@@ -202,6 +193,38 @@ void ui_musicpage_screen_init(void)
     lv_obj_add_flag(ui_musiclist, LV_OBJ_FLAG_CLICKABLE);     /// Flags
     lv_obj_remove_flag(ui_musiclist, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
 
+    ui_Label2 = lv_label_create(ui_musicpage);
+    lv_obj_set_width(ui_Label2, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_Label2, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_Label2, -111);
+    lv_obj_set_y(ui_Label2, 51);
+    lv_obj_set_align(ui_Label2, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_Label2, "00:00");
+    lv_obj_set_style_text_color(ui_Label2, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_Label2, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_Label3 = lv_label_create(ui_musicpage);
+    lv_obj_set_width(ui_Label3, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_Label3, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_Label3, 115);
+    lv_obj_set_y(ui_Label3, 53);
+    lv_obj_set_align(ui_Label3, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_Label3, "99:99");
+    lv_obj_set_style_text_color(ui_Label3, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_Label3, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_Slider1 = lv_slider_create(ui_musicpage);
+    lv_slider_set_value(ui_Slider1, 0, LV_ANIM_OFF);
+    if(lv_slider_get_mode(ui_Slider1) == LV_SLIDER_MODE_RANGE) lv_slider_set_start_value(ui_Slider1, 0, LV_ANIM_OFF);
+    lv_obj_set_width(ui_Slider1, 150);
+    lv_obj_set_height(ui_Slider1, 10);
+    lv_obj_set_x(ui_Slider1, 8);
+    lv_obj_set_y(ui_Slider1, 52);
+    lv_obj_set_align(ui_Slider1, LV_ALIGN_CENTER);
+
+    //Compensating for LVGL9.1 draw crash with bar/slider max value when top-padding is nonzero and right-padding is 0
+    if(lv_obj_get_style_pad_top(ui_Slider1, LV_PART_MAIN) > 0) lv_obj_set_style_pad_right(ui_Slider1,
+                                                                                              lv_obj_get_style_pad_right(ui_Slider1, LV_PART_MAIN) + 1, LV_PART_MAIN);
     lv_obj_add_event_cb(ui_back, ui_event_back, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_prevbtn, ui_event_prevbtn, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_nextbtn, ui_event_nextbtn, LV_EVENT_ALL, NULL);
@@ -222,12 +245,14 @@ void ui_musicpage_screen_destroy(void)
     ui_title = NULL;
     ui_fengminbody = NULL;
     ui_fengmian = NULL;
-    ui_geci = NULL;
     ui_playbar = NULL;
     ui_prevbtn = NULL;
     ui_nextbtn = NULL;
     ui_mode = NULL;
     ui_play = NULL;
     ui_musiclist = NULL;
+    ui_Label2 = NULL;
+    ui_Label3 = NULL;
+    ui_Slider1 = NULL;
 
 }
