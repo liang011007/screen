@@ -13,11 +13,10 @@
 #define MOUNT_POINT        "/sdcard"
 #define SDCARD_SPI_HOST    SPI3_HOST
 
-esp_err_t sd_send_cmd(uint8_t cmd_index, uint32_t arg, uint8_t *rx, size_t rx_data_len);
-/**
- * @brief 同步初始化 SD 卡（阻塞直至挂载完成）
- */
+
+
 esp_err_t sdcard_init(void);
+ 
 
 
 

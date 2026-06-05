@@ -14,6 +14,7 @@
 #include <esp_vfs_fat.h>
 #include <sdmmc_cmd.h>
 #include "diskio_sdmmc.h"
+#include "esp_err.h"
 #include <ff.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -28,8 +29,9 @@
 /* ------------------------------------------------------------------ *
  *  静态状态                                                           *
  * ------------------------------------------------------------------ */
-static sdmmc_card_t *s_card = NULL;    /* SD 卡信息结构体指针 */
+static sdmmc_card_t *s_card = NULL;      /* SD 卡信息结构体指针 */
 static spi_device_handle_t s_spi_device = NULL;
+static FATFS *s_fs = NULL;  /* FatFS 文件系统对象 */
 
 /* ------------------------------------------------------------------ *
  *  SPI 总线初始化                                                     *
@@ -67,41 +69,6 @@ static esp_err_t init_spi_bus(void)
     }
 
     return ret;
-}
-
-/* ------------------------------------------------------------------ *
- *  FATFS 挂载（卡已手动初始化，直接注册 I/O + 挂载）                  *
- * ------------------------------------------------------------------ */
-static esp_err_t mount_sdcard_fatfs(void)
-{
-    esp_err_t ret;
-
-    /* 1. 注册 FATFS 到 VFS */
-    esp_vfs_fat_conf_t conf = {
-        .max_files = 5,
-        .base_path = MOUNT_POINT,
-        .fat_drive = "",       /* 单驱动器，空字符串即可 */
-    };
-    ret = esp_vfs_fat_register(&conf, &s_fatfs);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "FATFS 注册失败, 错误码: %d", ret);
-        return ret;
-    }
-    ESP_LOGI(TAG, "FATFS 注册成功");
-
-    /* 2. 注册 SDMMC 磁盘 I/O（使用已手动初始化的卡） */
-    ff_diskio_register_sdmmc(0, &s_card);
-
-    /* 3. 挂载 FATFS 文件系统 */
-    ret = f_mount(s_fatfs, "", 1);
-    if (ret != FR_OK) {
-        ESP_LOGE(TAG, "FATFS 挂载失败, 错误码: %d", ret);
-        esp_vfs_fat_unregister_path(MOUNT_POINT);
-        return ESP_FAIL;
-    }
-    ESP_LOGI(TAG, "FATFS 挂载成功");
-
-    return ESP_OK;
 }
 
 
@@ -289,18 +256,30 @@ esp_err_t sdcard_init(void)
         ESP_LOGE(TAG, "CMD58 失败, R1 = 0x%02x", ocr_buf[0]);
     }
     ESP_LOGI(TAG, "===== SD 卡初始化通过 =====");
-    // ESP_LOGI(TAG, "切换 SPI 频率至 20 MHz ...");
-    // ESP_ERROR_CHECK(spi_bus_remove_device(s_spi_device));
-    // spi_device_interface_config_t high_speed_cfg = {
-    //     .clock_speed_hz = 20 * 1000 * 1000,
-    //     .mode           = 0,
-    //     .spics_io_num   = SDCARD_CS_PIN,
-    //     .queue_size     = 7,
-    // };
-    // ESP_ERROR_CHECK(spi_bus_add_device(SDCARD_SPI_HOST, &high_speed_cfg, &s_spi_device));
+    ESP_LOGI(TAG, "切换 SPI 频率至 20 MHz ...");
+    ESP_ERROR_CHECK(spi_bus_remove_device(s_spi_device));
+    spi_device_interface_config_t high_speed_cfg = {
+        .clock_speed_hz = 20 * 1000 * 1000,
+        .mode           = 0,
+        .spics_io_num   = SDCARD_CS_PIN,
+        .queue_size     = 7,
+    };
+    ESP_ERROR_CHECK(spi_bus_add_device(SDCARD_SPI_HOST, &high_speed_cfg, &s_spi_device));
 
-    mount_sdcard_fatfs();
-    
+    esp_vfs_fat_conf_t conf ={
+        .base_path= MOUNT_POINT,
+        .fat_drive= "0",
+        .max_files= 5
+    };
+    ret = esp_vfs_fat_register(&conf,&s_fs);
+
+    if (ret!=ESP_OK) {
+        ESP_LOGE(TAG, "FATFS注册失败");
+        return ESP_FAIL;
+    }
+
+    ff_diskio_register(0, s_card);
+   
     return ESP_OK;
 }
 
