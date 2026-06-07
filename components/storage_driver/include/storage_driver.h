@@ -13,8 +13,6 @@
 #define MOUNT_POINT        "/sdcard"
 #define SDCARD_SPI_HOST    SPI3_HOST
 
-
-
 esp_err_t sdcard_init(void);
  
 

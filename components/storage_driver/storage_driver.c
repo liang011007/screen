@@ -1,285 +1,378 @@
-/*
- * storage_driver.c
- *
- * SD 卡 (SPI 模式) 存储驱动。
- * 支持同步初始化，含电源等待与重试机制。
- */
-
 #include "storage_driver.h"
 #include <string.h>
 #include <esp_log.h>
-#include <driver/sdspi_host.h>
 #include <driver/spi_master.h>
 #include <driver/gpio.h>
 #include <esp_vfs_fat.h>
-#include <sdmmc_cmd.h>
-#include "diskio_sdmmc.h"
+#include "diskio_impl.h"
 #include "esp_err.h"
 #include <ff.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <stdlib.h>
 
 #define TAG "sdcard"
-
-/* 挂载重试次数 */
-#define MOUNT_RETRY_MAX     3
-/* 每次重试间隔 (ms) */
-#define MOUNT_RETRY_DELAY_MS 100
 
 /* ------------------------------------------------------------------ *
  *  静态状态                                                           *
  * ------------------------------------------------------------------ */
-static sdmmc_card_t *s_card = NULL;      /* SD 卡信息结构体指针 */
 static spi_device_handle_t s_spi_device = NULL;
-static FATFS *s_fs = NULL;  /* FatFS 文件系统对象 */
+static FATFS *s_fs = NULL;
 
-/* ------------------------------------------------------------------ *
- *  SPI 总线初始化                                                     *
- * ------------------------------------------------------------------ */
-static esp_err_t init_spi_bus(void)
-{
-    esp_err_t ret;
-    /* 等待 SD 卡电源稳定 (上电后至少等待 100ms) */
-    vTaskDelay(pdMS_TO_TICKS(200));
+static struct {
+    bool     is_sdhc;
+    uint32_t sector_count;
+    uint16_t sector_size;
+} s_sd_info;
 
-    /* 配置 CS 为推挽输出，初始高电平（片选无效） */
-    const gpio_config_t cs_cfg = {
-        .pin_bit_mask = BIT64(SDCARD_CS_PIN),
-        .mode         = GPIO_MODE_OUTPUT,
-        .pull_up_en   = GPIO_PULLUP_ENABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type    = GPIO_INTR_DISABLE,
-    };
-    gpio_config(&cs_cfg);
-    gpio_set_level(SDCARD_CS_PIN, 1);
-
-    /* 初始化 SPI 总线 */
-    const spi_bus_config_t bus_cfg = {
-        .mosi_io_num     = SDCARD_MOSI_PIN,
-        .miso_io_num     = SDCARD_MISO_PIN,
-        .sclk_io_num     = SDCARD_CLK_PIN,
-        .quadwp_io_num   = -1,
-        .quadhd_io_num   = -1,
-        .max_transfer_sz = 4096,
-    };
-
-    ret = spi_bus_initialize(SDCARD_SPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "SPI 总线初始化失败");
-    }
-
-    return ret;
-}
-
-
+static bool s_sd_inited = false;
 
 /* ================================================================== *
- *  公开 API                                                           *
+ *  底层 SPI 工具                                                      *
  * ================================================================== */
 
+/* 等待数据令牌 0xFE（调用前需已 acquire 总线） */
+static esp_err_t sd_wait_data_token(void)
+{
+    uint8_t rx;
+    int timeout = 100000;
+    while (timeout--) {
+        spi_transaction_t t = {
+            .length    = 1 * 8,
+            .tx_buffer = &(uint8_t){0xFF},
+            .rxlength  = 1 * 8,
+            .rx_buffer = &rx,
+        };
+        spi_device_transmit(s_spi_device, &t);
+        if (rx == 0xFE) return ESP_OK;
+    }
+    return ESP_ERR_TIMEOUT;
+}
+
 /* ------------------------------------------------------------------ *
- *  发命令，一次读 rx_data_len 字节响应                                *
- *  rx_data_len = 0 → 只发不收                                        *
- *  rx_data_len = 1 → 只收 R1                                         *
- *  rx_data_len = N → 收 R1 + (N-1) 字节额外数据                      *
+ *  发命令，48 字节一次性事务                                          *
  * ------------------------------------------------------------------ */
 esp_err_t sd_send_cmd(uint8_t cmd_index, uint32_t arg, uint8_t *rx, size_t rx_data_len)
 {
-    /* 构造 6 字节命令帧 */
-    uint8_t cmd[6];
-    cmd[0] = 0x40 | cmd_index;
-    cmd[1] = (arg >> 24) & 0xFF;
-    cmd[2] = (arg >> 16) & 0xFF;
-    cmd[3] = (arg >>  8) & 0xFF;
-    cmd[4] = arg & 0xFF;
+    uint8_t tx_buf[48], rx_buf[48];
 
-    /* CRC — CMD0 和 CMD8 需要有效 CRC，其余命令 SPI 模式下忽略 */
+    tx_buf[0] = 0x40 | cmd_index;
+    tx_buf[1] = (arg >> 24) & 0xFF;
+    tx_buf[2] = (arg >> 16) & 0xFF;
+    tx_buf[3] = (arg >>  8) & 0xFF;
+    tx_buf[4] = arg & 0xFF;
     switch (cmd_index) {
-        case  0: cmd[5] = 0x95; break;
-        case  8: cmd[5] = 0x87; break;
-        default: cmd[5] = 0x01; break;
+        case  0: tx_buf[5] = 0x95; break;
+        case  8: tx_buf[5] = 0x87; break;
+        default: tx_buf[5] = 0x01; break;
     }
+    memset(tx_buf + 6, 0xFF, sizeof(tx_buf) - 6);
 
     spi_transaction_t t = {
-        .length    = 6 * 8,
-        .tx_buffer = cmd,
+        .length    = sizeof(tx_buf) * 8,
+        .tx_buffer = tx_buf,
+        .rx_buffer = rx_buf,
     };
 
     esp_err_t ret = spi_device_transmit(s_spi_device, &t);
-    if (ret != ESP_OK) return ret;
-    if (rx_data_len == 0) return ESP_OK;
+    if (ret != ESP_OK || rx_data_len == 0) return ret;
 
-    /* 一次读完：R1 可能出现在前 8 字节内，所以多读 8 字节确保覆盖 */
-    size_t total = 8 + rx_data_len;
-    uint8_t dummy[8 + 32];
-    uint8_t rx_buf[8 + 32];
-    memset(dummy, 0xFF, total);
+    int r1_index = -1;
+    for (size_t i = 6; i < sizeof(tx_buf); i++)
+        if ((rx_buf[i] & 0x80) == 0) { r1_index = i; break; }
+    if (r1_index < 0) return ESP_FAIL;
 
-    t.length    = total * 8;
-    t.tx_buffer = dummy;
-    t.rxlength  = total * 8;
-    t.rx_buffer = rx_buf;
-    ret = spi_device_transmit(s_spi_device, &t);
-    if (ret != ESP_OK) return ret;
-
-    /* 在前 8 字节中找 R1（最高位为 0），然后把整个响应拷出来 */
-    rx[0] = 0xFF;
-    for (int i = 0; i < 8 && i + rx_data_len <= total; i++) {
-        if ((rx_buf[i] & 0x80) == 0) {
-            memcpy(rx, rx_buf + i, rx_data_len);
-            break;
-        }
-    }
+    rx[0] = rx_buf[r1_index];
+    size_t di = r1_index + 1;
+    while (di < sizeof(tx_buf) && rx_buf[di] == 0xFF) di++;
+    size_t cp = rx_data_len - 1;
+    if (cp > sizeof(tx_buf) - di) cp = sizeof(tx_buf) - di;
+    if (cp > 0) memcpy(rx + 1, rx_buf + di, cp);
     return ESP_OK;
 }
 
-/* ------------------------------------------------------------------ *
- *  SD卡初始化                                   *
- * ------------------------------------------------------------------ */
-esp_err_t sdcard_init(void)
+/* ================================================================== *
+ *  数据块读写                                                         *
+ * ================================================================== */
+
+static esp_err_t sd_read_block(uint32_t sector, uint8_t *buf)
 {
-    esp_err_t ret;
-    uint8_t  rx;
+    uint32_t addr = s_sd_info.is_sdhc ? sector : sector * s_sd_info.sector_size;
+    spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
 
-    /* ----  初始化 SPI 总线 ---- */
-    ret = init_spi_bus();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "SPI 总线初始化失败");
-        return ret;
-    }
+    uint8_t r1;
+    esp_err_t ret = sd_send_cmd(17, addr, &r1, 1);
+    if (ret != ESP_OK || r1 != 0x00) { spi_device_release_bus(s_spi_device); return ESP_FAIL; }
 
-    /* ---- 添加 SPI 设备 ---- */
-    spi_device_interface_config_t dev_cfg = {
-        .clock_speed_hz = 400 * 1000,  /* 400 kHz */
-        .mode           = 0,
-        .spics_io_num   = SDCARD_CS_PIN,
-        .queue_size     = 7,
-    };
+    ret = sd_wait_data_token();
+    if (ret != ESP_OK) { spi_device_release_bus(s_spi_device); return ret; }
 
-    ret = spi_bus_add_device(SDCARD_SPI_HOST, &dev_cfg, &s_spi_device);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "SPI 设备添加失败");
-        return ret;
-    }
+    size_t sz = s_sd_info.sector_size + 2;
+    uint8_t *dummy = heap_caps_malloc(sz, MALLOC_CAP_DMA);
+    uint8_t *rd    = heap_caps_malloc(sz, MALLOC_CAP_DMA);
+    if (!dummy || !rd) { free(dummy); free(rd); spi_device_release_bus(s_spi_device); return ESP_ERR_NO_MEM; }
+    memset(dummy, 0xFF, sz);
 
-    /* ---- 上电脉冲：至少 74 个时钟周期 ---- */
-    uint8_t dummy[10];
-    memset(dummy, 0xFF, sizeof(dummy));
-    spi_transaction_t t = {
-        .length    = sizeof(dummy) * 8,
-        .tx_buffer = dummy,
-    };
+    spi_transaction_t t = { .length = sz * 8, .tx_buffer = dummy, .rxlength = sz * 8, .rx_buffer = rd };
+    ret = spi_device_transmit(s_spi_device, &t);
+    if (ret == ESP_OK) memcpy(buf, rd, s_sd_info.sector_size);
+    free(dummy); free(rd);
+    spi_device_release_bus(s_spi_device);
+    return ret;
+}
+
+static esp_err_t sd_write_block(uint32_t sector, const uint8_t *buf)
+{
+    uint32_t addr = s_sd_info.is_sdhc ? sector : sector * s_sd_info.sector_size;
+    spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
+
+    uint8_t r1;
+    esp_err_t ret = sd_send_cmd(24, addr, &r1, 1);
+    if (ret != ESP_OK || r1 != 0x00) { spi_device_release_bus(s_spi_device); return ESP_FAIL; }
+
+    size_t sz = s_sd_info.sector_size + 3;
+    uint8_t *tx = heap_caps_malloc(sz, MALLOC_CAP_DMA);
+    if (!tx) { spi_device_release_bus(s_spi_device); return ESP_ERR_NO_MEM; }
+    tx[0] = 0xFE; memcpy(tx + 1, buf, s_sd_info.sector_size);
+    tx[s_sd_info.sector_size + 1] = 0xFF;
+    tx[s_sd_info.sector_size + 2] = 0xFF;
+
+    spi_transaction_t t = { .length = sz * 8, .tx_buffer = tx };
+    ret = spi_device_transmit(s_spi_device, &t); free(tx);
+    if (ret != ESP_OK) { spi_device_release_bus(s_spi_device); return ret; }
+
+    uint8_t dr;
+    t.length = 1 * 8; t.tx_buffer = &(uint8_t){0xFF}; t.rxlength = 1 * 8; t.rx_buffer = &dr;
     spi_device_transmit(s_spi_device, &t);
-    
+    if ((dr & 0x1F) != 0x05) {
+        ESP_LOGE(TAG, "写拒绝 data_resp=0x%02x", dr);
+        spi_device_release_bus(s_spi_device); return ESP_FAIL;
+    }
 
-    /* ----  CMD0 — 复位进入 SPI 模式 ---- */
-    ESP_LOGI(TAG, "发送 CMD0 ...");
-    spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
-    ret = sd_send_cmd(0, 0x00000000, &rx, 1);
+    int busy = 100000;
+    while (busy--) {
+        t.length = 1 * 8; t.tx_buffer = &(uint8_t){0xFF}; t.rxlength = 1 * 8; t.rx_buffer = &r1;
+        spi_device_transmit(s_spi_device, &t);
+        if (r1 == 0xFF) break;
+    }
     spi_device_release_bus(s_spi_device);
-    if (ret != ESP_OK || rx != 0x01) {
-        ESP_LOGE(TAG, "CMD0 失败, R1 = 0x%02x", rx);
-        return ESP_FAIL;
-    }
-    ESP_LOGI(TAG, "CMD0 OK, 卡已进入 Idle 状态");
+    return (busy > 0) ? ESP_OK : ESP_ERR_TIMEOUT;
+}
 
-    /* ----  CMD8 — 探测 SDHC/SDXC ---- */
-    ESP_LOGI(TAG, "发送 CMD8 ...");
-    uint8_t cmd8_buf[5];  /* [R1 + 4 字节返回数据] */
+/* ================================================================== *
+ *  SD 协议命令（各步骤独立）                                           *
+ * ================================================================== */
+
+static esp_err_t sd_cmd_go_idle(void)
+{
+    uint8_t rx;
     spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
-    ret = sd_send_cmd(8, 0x000001AA, cmd8_buf, 5);
+    esp_err_t ret = sd_send_cmd(0, 0, &rx, 1);
     spi_device_release_bus(s_spi_device);
+    if (ret != ESP_OK || rx != 0x01) { ESP_LOGE(TAG, "CMD0 失败 R1=0x%02x", rx); return ESP_FAIL; }
+    ESP_LOGI(TAG, "CMD0 OK, Idle");
+    return ESP_OK;
+}
 
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "CMD8 发送失败");
-        return ESP_FAIL;
-    }
-    if (cmd8_buf[0] & 0x04) {
-        ESP_LOGW(TAG, "CMD8 返回非法命令, 卡可能是 SDSC v1.x");
-    } else if (cmd8_buf[0] != 0x01) {
-        ESP_LOGE(TAG, "CMD8 失败, R1 = 0x%02x", cmd8_buf[0]);
-        return ESP_FAIL;
-    } else {
-        ESP_LOGI(TAG, "CMD8 OK, 响应 = %02X %02X %02X %02X %02X",
-                 cmd8_buf[0], cmd8_buf[1], cmd8_buf[2],
-                 cmd8_buf[3], cmd8_buf[4]);
-    }
+static esp_err_t sd_cmd_send_if_cond(void)
+{
+    uint8_t buf[5];
+    spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
+    esp_err_t ret = sd_send_cmd(8, 0x000001AA, buf, 5);
+    spi_device_release_bus(s_spi_device);
+    if (ret != ESP_OK) return ret;
+    if (buf[0] & 0x04) { ESP_LOGW(TAG, "CMD8 非法命令, 可能 SDSC v1.x"); return ESP_OK; }
+    if (buf[0] != 0x01) { ESP_LOGE(TAG, "CMD8 失败 R1=0x%02x", buf[0]); return ESP_FAIL; }
+    ESP_LOGI(TAG, "CMD8 OK %02X%02X%02X%02X%02X", buf[0],buf[1],buf[2],buf[3],buf[4]);
+    return ESP_OK;
+}
 
-    /* ---- CMD55 + ACMD41 — 初始化并协商电压 ---- */
-    ESP_LOGI(TAG, "发送 CMD55 + ACMD41 ...");
-    int timeout = 1000;
-    while (timeout--) {
+static esp_err_t sd_cmd_send_op_cond(void)
+{
+    uint8_t rx; int tmo = 1000;
+    while (tmo--) {
         spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
-        ret = sd_send_cmd(55, 0x00000000, &rx, 1);
+        esp_err_t ret = sd_send_cmd(55, 0, &rx, 1);
         spi_device_release_bus(s_spi_device);
-        if (ret != ESP_OK) {
-            ESP_LOGE(TAG, "CMD55 失败");
-            return ESP_FAIL;
-        }
+        if (ret != ESP_OK) return ret;
 
         spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
         ret = sd_send_cmd(41, 0x40000000, &rx, 1);
         spi_device_release_bus(s_spi_device);
-        if (ret != ESP_OK) {
-            ESP_LOGE(TAG, "ACMD41 失败");
-            return ESP_FAIL;
-        }
+        if (ret != ESP_OK) return ret;
 
-        if (rx == 0x00) {
-            ESP_LOGI(TAG, "ACMD41 OK, 卡初始化完成");
-            break;
-        }
+        if (rx == 0x00) { ESP_LOGI(TAG, "ACMD41 OK"); return ESP_OK; }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    ESP_LOGE(TAG, "ACMD41 超时"); return ESP_ERR_TIMEOUT;
+}
 
-    if (timeout <= 0) {
-        ESP_LOGE(TAG, "ACMD41 超时, 卡未就绪");
-        return ESP_FAIL;
-    }
-
-    /* ---- CMD58 — 读取 OCR 判断卡类型 ---- */
-    uint8_t ocr_buf[5];  /* [R1 + 4 字节 OCR] */
+static esp_err_t sd_cmd_read_ocr(void)
+{
+    uint8_t buf[5];
     spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
-    ret = sd_send_cmd(58, 0x00000000, ocr_buf, 5);
+    esp_err_t ret = sd_send_cmd(58, 0, buf, 5);
     spi_device_release_bus(s_spi_device);
+    if (ret != ESP_OK) return ret;
+    if (buf[0] != 0x00) { ESP_LOGE(TAG, "CMD58 失败 R1=0x%02x", buf[0]); return ESP_FAIL; }
+    s_sd_info.is_sdhc = (buf[1] & 0x40) != 0; s_sd_info.sector_size = 512;
+    ESP_LOGI(TAG, "CMD58 OK OCR=%02X%02X%02X%02X 类型:%s",
+             buf[1],buf[2],buf[3],buf[4], s_sd_info.is_sdhc ? "SDHC/SDXC" : "SDSC");
+    return ESP_OK;
+}
 
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "CMD58 发送失败");
-        return ESP_FAIL;
-    } 
-    if (ocr_buf[0] == 0x00) {
-        bool is_sdhc = (ocr_buf[1] & 0x40) != 0;
-        ESP_LOGI(TAG, "CMD58 OK, OCR = 0x%02x%02x%02x%02x, 类型: %s",
-                 ocr_buf[1], ocr_buf[2], ocr_buf[3], ocr_buf[4],
-                 is_sdhc ? "SDHC/SDXC" : "SDSC");
+static esp_err_t sd_cmd_read_csd(void)
+{
+    uint8_t raw[18];
+    spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
+    esp_err_t ret = sd_send_cmd(9, 0, raw, sizeof(raw));
+    spi_device_release_bus(s_spi_device);
+    if (ret != ESP_OK || raw[0] != 0x00) { ESP_LOGE(TAG, "CMD9 失败 R1=0x%02x", raw[0]); return ESP_FAIL; }
+
+    uint8_t *csd = NULL;
+    for (int i = 1; i < (int)sizeof(raw) - 16; i++)
+        if (raw[i] == 0xFE) { csd = raw + i + 1; break; }
+    if (!csd) { ESP_LOGE(TAG, "CMD9 无 0xFE 令牌"); return ESP_FAIL; }
+
+    if (s_sd_info.is_sdhc) {
+        uint32_t c = ((uint32_t)(csd[7] & 0x3F) << 16) | ((uint32_t)csd[8] << 8) | csd[9];
+        s_sd_info.sector_count = (c + 1) * 1024;
     } else {
-        ESP_LOGE(TAG, "CMD58 失败, R1 = 0x%02x", ocr_buf[0]);
+        uint32_t c = ((uint32_t)(csd[6] & 0x03) << 10) | ((uint32_t)csd[7] << 2) | ((csd[8] & 0xC0) >> 6);
+        uint8_t m = ((csd[9] & 0x03) << 1) | ((csd[10] & 0x80) >> 7);
+        s_sd_info.sector_count = (c + 1) * (1 << (m + 2));
     }
-    ESP_LOGI(TAG, "===== SD 卡初始化通过 =====");
-    ESP_LOGI(TAG, "切换 SPI 频率至 20 MHz ...");
+    return ESP_OK;
+}
+
+static esp_err_t sd_switch_high_speed(void)
+{
+    ESP_LOGI(TAG, "切 20 MHz ...");
     ESP_ERROR_CHECK(spi_bus_remove_device(s_spi_device));
-    spi_device_interface_config_t high_speed_cfg = {
-        .clock_speed_hz = 20 * 1000 * 1000,
-        .mode           = 0,
-        .spics_io_num   = SDCARD_CS_PIN,
-        .queue_size     = 7,
+    spi_device_interface_config_t cfg = {
+        .clock_speed_hz = 20 * 1000 * 1000, .mode = 0,
+        .spics_io_num = SDCARD_CS_PIN, .queue_size = 7,
     };
-    ESP_ERROR_CHECK(spi_bus_add_device(SDCARD_SPI_HOST, &high_speed_cfg, &s_spi_device));
+    return spi_bus_add_device(SDCARD_SPI_HOST, &cfg, &s_spi_device);
+}
 
-    esp_vfs_fat_conf_t conf ={
-        .base_path= MOUNT_POINT,
-        .fat_drive= "0",
-        .max_files= 5
-    };
-    ret = esp_vfs_fat_register(&conf,&s_fs);
+/* ================================================================== *
+ *  ff_diskio_impl_t 回调                                              *
+ * ================================================================== */
 
-    if (ret!=ESP_OK) {
-        ESP_LOGE(TAG, "FATFS注册失败");
-        return ESP_FAIL;
+static DSTATUS ff_sd_init(BYTE pdrv)
+{
+    ESP_LOGI(TAG, "ff_sd_init ...");
+    if (sd_cmd_go_idle()      != ESP_OK) return STA_NOINIT;
+    if (sd_cmd_send_if_cond() != ESP_OK) return STA_NOINIT;
+    if (sd_cmd_send_op_cond() != ESP_OK) return STA_NOINIT;
+    if (sd_cmd_read_ocr()     != ESP_OK) return STA_NOINIT;
+    if (sd_cmd_read_csd()     != ESP_OK) return STA_NOINIT;
+
+    ESP_LOGI(TAG, "===== 类型:%s %lu MB =====",
+             s_sd_info.is_sdhc ? "SDHC/SDXC" : "SDSC",
+             (unsigned long)(s_sd_info.sector_count * s_sd_info.sector_size / (1024*1024)));
+    if (sd_switch_high_speed() != ESP_OK) return STA_NOINIT;
+    s_sd_inited = true;
+    return 0;
+}
+
+static DSTATUS ff_sd_status(BYTE pdrv) 
+{ 
+    return s_sd_inited ? 0 : STA_NOINIT; 
+}
+
+static DRESULT ff_sd_read(BYTE pdrv, BYTE *buff, DWORD sector, UINT count)
+{
+    for (UINT i = 0; i < count; i++)
+        if (sd_read_block(sector + i, buff + i * s_sd_info.sector_size) != ESP_OK)
+            return RES_ERROR;
+    return RES_OK;
+}
+
+static DRESULT ff_sd_write(BYTE pdrv, const BYTE *buff, DWORD sector, UINT count)
+{
+    for (UINT i = 0; i < count; i++)
+        if (sd_write_block(sector + i, buff + i * s_sd_info.sector_size) != ESP_OK)
+            return RES_ERROR;
+    return RES_OK;
+}
+
+static DRESULT ff_sd_ioctl(BYTE pdrv, BYTE cmd, void *buff)
+{
+    switch (cmd) {
+        case CTRL_SYNC:        return RES_OK;
+        case GET_SECTOR_COUNT: *((DWORD*)buff) = s_sd_info.sector_count; return RES_OK;
+        case GET_SECTOR_SIZE:  *((WORD*)buff)  = s_sd_info.sector_size;  return RES_OK;
+        case GET_BLOCK_SIZE:   *((DWORD*)buff) = 1;                       return RES_OK;
+        default:               return RES_PARERR;
     }
+}
 
-    ff_diskio_register(0, s_card);
-   
+static const ff_diskio_impl_t s_sd_diskio_impl = 
+{
+    .init = ff_sd_init, 
+    .status = ff_sd_status,
+    .read = ff_sd_read, 
+    .write = ff_sd_write, 
+    .ioctl = ff_sd_ioctl,
+};
+
+/* ================================================================== *
+ *  SPI 总线初始化                                                      *
+ * ================================================================== */
+
+static esp_err_t init_spi_bus(void)
+{
+    vTaskDelay(pdMS_TO_TICKS(200));
+
+    gpio_config_t cs = {
+        .pin_bit_mask = BIT64(SDCARD_CS_PIN), .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&cs); gpio_set_level(SDCARD_CS_PIN, 1);
+
+    spi_bus_config_t bus = {
+        .mosi_io_num = SDCARD_MOSI_PIN, .miso_io_num = SDCARD_MISO_PIN,
+        .sclk_io_num = SDCARD_CLK_PIN, .quadwp_io_num = -1, .quadhd_io_num = -1,
+        .max_transfer_sz = 4096,
+    };
+    esp_err_t ret = spi_bus_initialize(SDCARD_SPI_HOST, &bus, SPI_DMA_CH_AUTO);
+    if (ret != ESP_OK) ESP_LOGE(TAG, "SPI 总线初始化失败");
+    return ret;
+}
+
+/* ================================================================== *
+ *  SD 卡初始化（公开 API）                                             *
+ * ================================================================== */
+
+esp_err_t sdcard_init(void)
+{
+    esp_err_t ret = init_spi_bus();
+    if (ret != ESP_OK) return ret;
+
+    spi_device_interface_config_t dev = {
+        .clock_speed_hz = 400*1000, .mode = 0,
+        .spics_io_num = SDCARD_CS_PIN, .queue_size = 7,
+    };
+    ret = spi_bus_add_device(SDCARD_SPI_HOST, &dev, &s_spi_device);
+    if (ret != ESP_OK) { ESP_LOGE(TAG, "SPI 设备添加失败"); return ret; }
+
+    uint8_t p[10]; memset(p, 0xFF, sizeof(p));
+    spi_transaction_t t = { .length = sizeof(p) * 8, .tx_buffer = p };
+    spi_device_transmit(s_spi_device, &t);
+
+    esp_vfs_fat_conf_t vfs = { .base_path = MOUNT_POINT, .fat_drive = "", .max_files = 5 };
+    ret = esp_vfs_fat_register(&vfs, &s_fs);
+    if (ret != ESP_OK) { ESP_LOGE(TAG, "FATFS 注册失败"); return ret; }
+
+    ff_diskio_register(0, &s_sd_diskio_impl);
+
+    FRESULT fr = f_mount(s_fs, "", 1);
+    if (fr != FR_OK) { ESP_LOGE(TAG, "f_mount 失败: %d", fr); return ESP_FAIL; }
+
+    ESP_LOGI(TAG, "SD 卡挂载成功 → %s", MOUNT_POINT);
     return ESP_OK;
 }
 

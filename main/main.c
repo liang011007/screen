@@ -5,20 +5,24 @@
 #include "ui.h"
 #include "audio_driver.h"
 #include "esp_log.h"
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <dirent.h>
 
 #define TAG "app"
 
 
 void app_main(void)
 {
-    // spiffs_init();
-    // storage_sdcard_init();
-    // display_driver_init();
-    // lvgl_init();
-    // audio_init();
     sdcard_init();
+    spiffs_init();
+    display_driver_init();
+    lvgl_init();
+    // audio_init();
    
-    // lvgl_port_lock();
-    // ui_init();
-    // lvgl_port_unlock();
+   
+    lvgl_port_lock();
+    ui_init();
+    lvgl_port_unlock();
 }
