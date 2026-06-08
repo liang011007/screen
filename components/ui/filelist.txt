@@ -25,4 +25,4 @@ images/ui_img_xiayishou_png.c
 images/ui_img_xunhuan_png.c
 images/ui_img_zanting_png.c
 images/ui_img_yinleliebiao_png.c
-fonts/ui_font_cn20.c
+fonts/ui_font_cnfont24.c

@@ -111,18 +111,6 @@ static void lvgl_port_task(void *arg)
 /*====================================================================*
  *                      内部初始化辅助函数                              *
  *====================================================================*/
-/*--------------------------------------------------------------------*
- *  背光 GPIO 初始化（先关闭背光）                                      *
- *--------------------------------------------------------------------*/
-static void init_backlight(void)
-{
-    const gpio_config_t bk_gpio_config = {
-        .mode = GPIO_MODE_OUTPUT,
-        .pin_bit_mask = 1ULL << SPI_BK_LIGHT_PIN,
-    };
-    gpio_config(&bk_gpio_config);
-    gpio_set_level(SPI_BK_LIGHT_PIN, LCD_BK_LIGHT_OFF_LEVEL);
-}
 
 /*--------------------------------------------------------------------*
  *  创建 LVGL 显示设备并分配双 buffer                                   *
@@ -212,7 +200,6 @@ void lvgl_init(void)
 {
     ESP_LOGI(TAG, "初始化 LVGL...");
 
-    init_backlight();
     lv_init();
     init_display_device();
     init_flush_callback();
@@ -220,6 +207,5 @@ void lvgl_init(void)
     init_touch_device();
     init_lvgl_task();
 
-    gpio_set_level(SPI_BK_LIGHT_PIN, LCD_BK_LIGHT_ON_LEVEL);
     ESP_LOGI(TAG, "LVGL 初始化完成");
 }

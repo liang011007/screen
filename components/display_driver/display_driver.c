@@ -133,6 +133,18 @@ void display_driver_init(void)
     
     ESP_LOGI(TAG, "屏幕驱动初始化完成");
 }
+/*--------------------------------------------------------------------*
+ *  背光 GPIO 初始化（先关闭背光）                                      *
+ *--------------------------------------------------------------------*/
+void init_backlight(void)
+{
+    const gpio_config_t bk_gpio_config = {
+        .mode = GPIO_MODE_OUTPUT,
+        .pin_bit_mask = 1ULL << SPI_BK_LIGHT_PIN,
+    };
+    gpio_config(&bk_gpio_config);
+}
+
 
 esp_lcd_panel_handle_t display_driver_get_panel_handle(void)
 {
@@ -151,4 +163,11 @@ esp_lcd_touch_handle_t display_driver_get_touch_handle(void)
 {
     return s_tp_touch_handle;
 }
-
+void display_backlight_on(void)
+{
+    gpio_set_level(SPI_BK_LIGHT_PIN, LCD_BK_LIGHT_ON_LEVEL);
+}
+void display_backlight_off(void)
+{
+    gpio_set_level(SPI_BK_LIGHT_PIN, LCD_BK_LIGHT_OFF_LEVEL);
+}

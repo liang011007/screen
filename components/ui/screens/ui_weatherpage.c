@@ -50,7 +50,7 @@ void ui_weatherpage_screen_init(void)
     ui_weatherpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_weatherpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_image_src(ui_weatherpage, &ui_img_bkg_png, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_weatherpage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_weatherpage, ui_font_cnfont20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_back1 = lv_image_create(ui_weatherpage);
     lv_image_set_src(ui_back1, &ui_img_back_png);

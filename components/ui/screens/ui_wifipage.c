@@ -28,7 +28,7 @@ void ui_event_TextArea2(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+       
     }
 }
 
@@ -37,7 +37,7 @@ void ui_event_updatewifi(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-       
+        
     }
 }
 
@@ -48,7 +48,7 @@ void ui_wifipage_screen_init(void)
     ui_wifipage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_wifipage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_image_src(ui_wifipage, &ui_img_bkg_png, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_wifipage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_wifipage, ui_font_cnfont20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_back2 = lv_image_create(ui_wifipage);
     lv_image_set_src(ui_back2, &ui_img_back_png);

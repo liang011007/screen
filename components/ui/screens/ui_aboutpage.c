@@ -24,7 +24,7 @@ void ui_aboutpage_screen_init(void)
     ui_aboutpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_aboutpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_image_src(ui_aboutpage, &ui_img_bkg_png, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_aboutpage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_aboutpage, ui_font_cnfont20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_back5 = lv_image_create(ui_aboutpage);
     lv_image_set_src(ui_back5, &ui_img_back_png);

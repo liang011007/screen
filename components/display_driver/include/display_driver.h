@@ -29,3 +29,6 @@ esp_lcd_panel_handle_t display_driver_get_panel_handle(void);
 esp_lcd_panel_io_handle_t display_driver_get_panel_io_handle(void);
 esp_lcd_panel_io_handle_t display_driver_get_touch_io_handle(void);
 esp_lcd_touch_handle_t display_driver_get_touch_handle(void);
+void init_backlight(void);
+void display_backlight_on(void);
+void display_backlight_off(void);

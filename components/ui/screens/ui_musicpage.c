@@ -81,7 +81,7 @@ void ui_musicpage_screen_init(void)
 {
     ui_musicpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_musicpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
-    lv_obj_set_style_text_font(ui_musicpage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_musicpage, ui_font_cnfont20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_musicbody = lv_obj_create(ui_musicpage);
     lv_obj_remove_style_all(ui_musicbody);

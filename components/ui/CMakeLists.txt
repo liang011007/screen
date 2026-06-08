@@ -26,11 +26,8 @@ idf_component_register(SRCS "screens/ui_mainpage.c"
                             "images/ui_img_xunhuan_png.c"
                             "images/ui_img_zanting_png.c"
                             "images/ui_img_yinleliebiao_png.c"
-                            "fonts/ui_font_cn20.c"
+                            
 
                     INCLUDE_DIRS "." "screens" "fonts" "images" "components"
                     REQUIRES lvgl
 )
-
-
-

@@ -15,14 +15,18 @@
 
 void app_main(void)
 {
-    sdcard_init();
+   
+    init_backlight();
+    display_backlight_off();
     spiffs_init();
     display_driver_init();
     lvgl_init();
     // audio_init();
-   
-   
+
     lvgl_port_lock();
     ui_init();
     lvgl_port_unlock();
+
+    display_backlight_on();
+    sdcard_init();
 }

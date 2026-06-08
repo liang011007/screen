@@ -5,11 +5,15 @@
 
 #include "ui.h"
 #include "ui_helpers.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include "esp_heap_caps.h"
 
 ///////////////////// VARIABLES ////////////////////
 
 // EVENTS
 lv_obj_t * ui____initial_actions0;
+lv_font_t *ui_font_cnfont20;
 
 // IMAGES AND IMAGE SETS
 
@@ -29,6 +33,24 @@ void ui_init(void)
     lv_disp_t * dispp = lv_display_get_default();
     lv_theme_t * theme = lv_theme_default_init(dispp, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED),
                                                false, LV_FONT_DEFAULT);
+    
+    // 从 SPIFFS 读取字体文件到 PSRAM 缓冲区
+    ui_font_cnfont20 = NULL;
+    FILE *f = fopen("/spiffs/cnfont20.bin", "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long fsize = ftell(f);
+        fseek(f, 0, SEEK_SET);
+
+        void *buf = heap_caps_malloc(fsize, MALLOC_CAP_SPIRAM);
+        if (buf) {
+            fread(buf, 1, fsize, f);
+            // 从 PSRAM 创建字体（内存速度，毫秒级）
+            ui_font_cnfont20 = lv_binfont_create_from_buffer(buf, fsize);
+            free(buf);  // 解析完成后释放，不占内存
+        }
+        fclose(f);
+    }
     lv_disp_set_theme(dispp, theme);
     ui_mainpage_screen_init();
     ui_musicpage_screen_init();

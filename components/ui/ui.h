@@ -32,6 +32,7 @@ extern "C" {
 // EVENTS
 
 extern lv_obj_t * ui____initial_actions0;
+extern lv_font_t *ui_font_cnfont20;
 
 // IMAGES AND IMAGE SETS
 LV_IMG_DECLARE(ui_img_bkg_png);    // assets/bkg.png
@@ -52,7 +53,7 @@ LV_IMG_DECLARE(ui_img_zanting_png);    // assets/zanting.png
 LV_IMG_DECLARE(ui_img_yinleliebiao_png);    // assets/yinleliebiao.png
 
 // FONTS
-LV_FONT_DECLARE(ui_font_cn20);
+
 
 // UI INIT
 void ui_init(void);

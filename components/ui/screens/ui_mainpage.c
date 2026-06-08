@@ -85,7 +85,7 @@ void ui_mainpage_screen_init(void)
     ui_mainpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_mainpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_image_src(ui_mainpage, &ui_img_bkg_png, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_mainpage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_mainpage, ui_font_cnfont20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     lv_obj_set_style_bg_image_src(ui_mainpage, &ui_img_bkg_png, LV_PART_SCROLLBAR | LV_STATE_DEFAULT);
 

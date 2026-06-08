@@ -324,8 +324,6 @@ static const ff_diskio_impl_t s_sd_diskio_impl =
 
 static esp_err_t init_spi_bus(void)
 {
-    vTaskDelay(pdMS_TO_TICKS(200));
-
     gpio_config_t cs = {
         .pin_bit_mask = BIT64(SDCARD_CS_PIN), .mode = GPIO_MODE_OUTPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE, .pull_down_en = GPIO_PULLDOWN_DISABLE,

@@ -25,7 +25,7 @@ void ui_gamepage_screen_init(void)
     lv_obj_remove_flag(ui_gamepage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_bg_color(ui_gamepage, lv_color_hex(0x4735AC), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_gamepage, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_gamepage, &ui_font_cn20, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_gamepage, ui_font_cnfont20, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_back3 = lv_image_create(ui_gamepage);
     lv_image_set_src(ui_back3, &ui_img_back_png);
