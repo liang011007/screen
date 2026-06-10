@@ -1,410 +1,280 @@
 #include "audio_driver.h"
-#include "esp_log.h"
+#include "driver/i2s_std.h"
+#include "driver/gpio.h"
 #include "esp_err.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/queue.h"
-#include "driver/i2s_std.h"
-#include "esp_audio_dec_default.h"
-#include "esp_audio_simple_dec_default.h"
-#include "esp_audio_simple_dec.h"
-#include "esp_heap_caps.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
+
 static const char *TAG = "audio_driver";
 
-/*====================================================================*
- *                         常量与类型定义                               *
- *====================================================================*/
-#define AUDIO_TASK_STACK_SIZE   4096   /* 音频任务栈大小 */
-#define AUDIO_TASK_PRIORITY     5      /* 音频任务优先级 */
-#define AUDIO_QUEUE_LENGTH      4      /* 命令队列长度 */
-#define PCM_BUF_SIZE            8192   /* PCM 输出缓冲区大小 */
-#define FILE_CHUNK_SIZE         4096   /* 文件读取块大小 */
-#define AUDIO_FILEPATH_MAX      64     /* 文件路径最大长度 */
+static i2s_chan_handle_t s_tx_chan = NULL;
+static bool s_i2s_enabled = false;
 
-/** 音频命令类型 */
-typedef enum {
-    AUDIO_CMD_PLAY_MP3,      /* 播放 MP3 */
-    AUDIO_CMD_PLAY_PCM,      /* 播放 PCM */
-    AUDIO_CMD_STOP,          /* 停止播放 */
-} audio_cmd_type_t;
 
-/** 音频命令结构体 */
-typedef struct {
-    audio_cmd_type_t type;  /* 命令类型 */
-    union {
-        struct {
-            uint8_t *data;  /* 数据指针 */
-            size_t   size;  /* 数据大小 */
-        } buf;
-        char filepath[AUDIO_FILEPATH_MAX];  /* 文件路径 */
-    };
-} audio_cmd_t;
-
-/*====================================================================*
- *                         全局静态变量                                 *
- *====================================================================*/
-static i2s_chan_handle_t   tx_handle        = NULL;  /* I2S 发送通道句柄 */
-static TaskHandle_t        audio_task_handle = NULL;  /* 音频任务句柄 */
-static QueueHandle_t       audio_cmd_queue   = NULL;  /* 音频命令队列 */
-static volatile bool       is_playing        = false; /* 播放状态标志 */
-static uint32_t            i2s_sample_rate   = 0;    /* I2S 当前采样率 */
-static bool                mp3_registered    = false; /* MP3 解码器已注册标志 */
-
-/*====================================================================*
- *                       PCM 播放（I2S 输出）                           *
- *====================================================================*/
-static esp_err_t audio_set_sample_rate(uint32_t sample_rate)
+void audio_enable(void)
 {
-    if (sample_rate == i2s_sample_rate) {
-        return ESP_OK;  /* 无需变更 */
+    if(!s_i2s_enabled) 
+    {
+        i2s_channel_enable(s_tx_chan);
+        s_i2s_enabled = true;
     }
-
-    esp_err_t ret = i2s_channel_disable(tx_handle);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "禁用 I2S 通道失败: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
-    i2s_std_clk_config_t clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(sample_rate);
-    ret = i2s_channel_reconfig_std_clock(tx_handle, &clk_cfg);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "设置 I2S 时钟失败: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
-    ret = i2s_channel_enable(tx_handle);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "重新启用 I2S 失败: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
-    i2s_sample_rate = sample_rate;
-    ESP_LOGI(TAG, "I2S 采样率已切换为 %luHz", (unsigned long)sample_rate);
-    return ESP_OK;
 }
 
-static esp_err_t pcm_write(const uint8_t *pcm_data, size_t pcm_size)
+void audio_disable(void)
 {
-    size_t bytes_written = 0;
-    esp_err_t ret = i2s_channel_write(tx_handle, pcm_data, pcm_size,
-                                      &bytes_written, portMAX_DELAY);
+    if(s_i2s_enabled) 
+    {
+        i2s_channel_disable(s_tx_chan);
+        s_i2s_enabled = false;
+    }
+  
+}
+
+/* ---- 提供给 audio_player 的回调函数 ---- */
+
+static esp_err_t audio_write_fn(void *audio_buffer, size_t len, size_t *bytes_written, uint32_t timeout_ms)
+{
+    /* 用 1 秒超时代替 portMAX_DELAY，防止 I2S 卡死导致整个系统冻结 */
+    esp_err_t ret = i2s_channel_write(s_tx_chan, audio_buffer, len, bytes_written, pdMS_TO_TICKS(1000));
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "I2S 写入失败: %s (written=%u/%u)", esp_err_to_name(ret),
-                 (unsigned)bytes_written, (unsigned)pcm_size);
+        ESP_LOGE(TAG, "I2S write timeout or error, recovering...");
+        /* 尝试复位 I2S */
+        audio_disable();
+        audio_enable();
+        *bytes_written = 0;
+        return ESP_OK;  /* 返回成功，让音频任务继续 */
     }
     return ret;
 }
 
-static esp_err_t audio_play_mp3_file_internal(const char *filepath)
+
+static esp_err_t audio_mute_fn(AUDIO_PLAYER_MUTE_SETTING setting)
 {
-    if (filepath == NULL) {
-        return ESP_ERR_INVALID_ARG;
+    if (setting == AUDIO_PLAYER_MUTE) {
+        gpio_set_level(AUDIO_SD_PIN, 0);   // SD=LOW → 关断功放
+        ESP_LOGD(TAG, "mute ON (SD=LOW)");
+    } else {
+        gpio_set_level(AUDIO_SD_PIN, 1);   // SD=HIGH → 开启功放
+        ESP_LOGD(TAG, "mute OFF (SD=HIGH)");
     }
-
-    if (mp3_registered == false) {
-        esp_audio_dec_register_default();
-        esp_audio_simple_dec_register_default();
-        ESP_LOGI(TAG, "MP3 解码器已注册");
-        mp3_registered = true;
-    }
-
-    /* 打开 MP3 文件 */
-    FILE *fp = fopen(filepath, "rb");
-    if (fp == NULL) {
-        ESP_LOGE(TAG, "打开 MP3 文件失败: %s", filepath);
-        return ESP_FAIL;
-    }
-    ESP_LOGI(TAG, "MP3 文件已打开: %s", filepath);
-
-    /* 打开简单解码器 */
-    esp_audio_simple_dec_handle_t dec_handle = NULL;
-    esp_audio_simple_dec_cfg_t dec_cfg = {
-        .dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_MP3,
-        .dec_cfg = NULL,
-        .cfg_size = 0,
-        .use_frame_dec = false, //需要解析帧头
-    };
-    esp_audio_err_t audio_err = esp_audio_simple_dec_open(&dec_cfg, &dec_handle);
-    if (audio_err != ESP_AUDIO_ERR_OK) {
-        ESP_LOGE(TAG, "打开 MP3 解码器失败: %d", audio_err);
-        fclose(fp);
-        return ESP_FAIL;
-    }
-
-    /* 分配读写缓冲：read_buf 可用 PSRAM，pcm_buf 需内部内存给 I2S DMA */
-    uint8_t *read_buf =heap_caps_malloc(FILE_CHUNK_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    uint8_t *pcm_buf = heap_caps_malloc(PCM_BUF_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (read_buf == NULL || pcm_buf == NULL) {
-        ESP_LOGE(TAG, "分配内存失败");
-        free(read_buf);
-        free(pcm_buf);
-        esp_audio_simple_dec_close(dec_handle);
-        fclose(fp);
-        return ESP_ERR_NO_MEM;
-    }
-
-    esp_audio_simple_dec_out_t out = {
-        .buffer = pcm_buf,
-        .len = PCM_BUF_SIZE,
-        .decoded_size = 0,
-    };
-
-    /* 解码循环：逐块读取文件并解码输出到 I2S */
-    while (is_playing == true) {
-        size_t bytes_read = fread(read_buf, 1, FILE_CHUNK_SIZE, fp);
-        bool eos = feof(fp);
-  
-        esp_audio_simple_dec_raw_t raw = {
-            .buffer = read_buf,
-            .len = bytes_read,
-            .eos = eos,
-            .consumed = 0,
-        };
-
-        while (raw.consumed < raw.len) {
-            audio_err = esp_audio_simple_dec_process(dec_handle, &raw, &out);
-
-            if (audio_err == ESP_AUDIO_ERR_OK && out.decoded_size > 0) {
-                esp_audio_simple_dec_info_t dec_info;
-                if (esp_audio_simple_dec_get_info(dec_handle, &dec_info) == ESP_AUDIO_ERR_OK) {
-                    /* 动态匹配采样率 */
-                    if (dec_info.sample_rate != i2s_sample_rate) {
-                        audio_set_sample_rate(dec_info.sample_rate);
-                    }
-                    /* 立体声转单声道混音 */
-                    if (dec_info.channel == 2) {
-                        size_t frames = out.decoded_size / 4;   // 每帧 4 字节 (L+R)
-                        int16_t *pcm = (int16_t *)out.buffer;
-                        for (size_t i = 0; i < frames; i++) {
-                            pcm[i] = (pcm[i * 2] + pcm[i * 2 + 1]) / 2;
-                        }
-                        out.decoded_size = frames * 2;          // 单声道后减半
-                    }
-                }
-                pcm_write(out.buffer, out.decoded_size);
-                out.decoded_size = 0;
-            } else if (audio_err == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH) {
-                ESP_LOGW(TAG, "PCM 缓冲不足，需要: %d", out.needed_size);
-                break;
-            }
-
-            /* 向前推进缓冲区，处理剩余数据 */
-            raw.len -= raw.consumed;
-            raw.buffer += raw.consumed;
-
-            if (!is_playing) {
-                break;
-            }
-        }
-
-        if (eos || bytes_read == 0) {
-            break;
-        }
-    }
-
-    is_playing = false;
-    free(read_buf);
-    free(pcm_buf);
-    esp_audio_simple_dec_close(dec_handle);
-    fclose(fp);
-
-    ESP_LOGI(TAG, "MP3 播放完成: %s", filepath);
     return ESP_OK;
 }
 
-
-/*====================================================================*
- *                        音频 Task 主循环                               *
- *====================================================================*/
-static void audio_task(void *arg)
+static esp_err_t audio_reconfig_clk(uint32_t rate, uint32_t bits_cfg, i2s_slot_mode_t ch)
 {
-    audio_cmd_t cmd;
-
-    ESP_LOGI(TAG, "音频任务已启动");
-
-    while (1) {
-        /* 阻塞等待命令 */
-        if (xQueueReceive(audio_cmd_queue, &cmd, portMAX_DELAY) != pdTRUE) {
-            continue;
-        }
-
-        switch (cmd.type) {
-        
-        case AUDIO_CMD_PLAY_PCM:
-            if (is_playing==false) {
-                ESP_LOGI(TAG, "开始播放 PCM 数据");
-                is_playing = true;
-            }
-            pcm_write(cmd.buf.data, cmd.buf.size);
-            break;
-
-        case AUDIO_CMD_PLAY_MP3:
-            if (is_playing==false) {
-                ESP_LOGI(TAG, "开始播放 MP3 文件: %s", cmd.filepath);
-                is_playing = true;
-            }
-            audio_play_mp3_file_internal(cmd.filepath);
-            break;
-
-
-        case AUDIO_CMD_STOP:
-            ESP_LOGI(TAG, "停止播放");
-            is_playing = false;
-            break;
-
-        default:
-            break;
-        }
-    }
-}
-
-/*====================================================================*
- *                         公开 API                                     *
- *====================================================================*/
-esp_err_t audio_init(void)
-{
-    esp_err_t ret;
-
-    /* ---------- I2S 初始化 ---------- */
-    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
-    ret = i2s_new_channel(&chan_cfg, &tx_handle, NULL);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "创建 I2S 通道失败: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
     i2s_std_config_t std_cfg = {
-        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(48000),
-        .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(rate),
+        .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG((i2s_data_bit_width_t)bits_cfg, ch),
         .gpio_cfg = {
             .mclk = I2S_GPIO_UNUSED,
             .bclk = AUDIO_BCLK_PIN,
-            .ws   = AUDIO_WS_PIN,
+            .ws = AUDIO_WS_PIN,
             .dout = AUDIO_DIN_PIN,
-            .din  = I2S_GPIO_UNUSED,
+            .din = I2S_GPIO_UNUSED,
             .invert_flags = {
                 .mclk_inv = false,
                 .bclk_inv = false,
-                .ws_inv   = false,
+                .ws_inv = false,
             },
         },
     };
-    ret = i2s_channel_init_std_mode(tx_handle, &std_cfg);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "初始化 I2S 标准模式失败: %s", esp_err_to_name(ret));
-        return ret;
-    }
 
-    ret = i2s_channel_enable(tx_handle);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "启用 I2S 通道失败: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
-    /* ---------- 创建命令队列 ---------- */
-    audio_cmd_queue = xQueueCreate(AUDIO_QUEUE_LENGTH, sizeof(audio_cmd_t));
-    if (audio_cmd_queue == NULL) {
-        ESP_LOGE(TAG, "创建音频命令队列失败");
-        return ESP_ERR_NO_MEM;
-    }
-
-    /* ---------- 创建音频任务 ---------- */
-    BaseType_t task_ret = xTaskCreate(audio_task, "audio_task",
-                                      AUDIO_TASK_STACK_SIZE, NULL,
-                                      AUDIO_TASK_PRIORITY, &audio_task_handle);
-    if (task_ret != pdPASS) {
-        ESP_LOGE(TAG, "创建音频任务失败");
-        vQueueDelete(audio_cmd_queue);
-        audio_cmd_queue = NULL;
-        return ESP_ERR_NO_MEM;
-    }
-
-    i2s_sample_rate = 48000;
-    ESP_LOGI(TAG, "音频驱动初始化完成");
-    return ESP_OK;
+    audio_disable();
+    esp_err_t ret = i2s_channel_reconfig_std_clock(s_tx_chan, &std_cfg.clk_cfg);
+    ret = i2s_channel_reconfig_std_slot(s_tx_chan, &std_cfg.slot_cfg);
+    audio_enable();
+    return ret;
 }
 
-/*--------------------------------------------------------------------*/
-esp_err_t audio_play_mp3(const char *filepath)
+/* ================================================================== *
+ *  公开 API                                                           *
+ * ================================================================== */
+
+void audio_init(void)
 {
-    if (filepath == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (audio_cmd_queue == NULL || audio_task_handle == NULL) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    /* 先发送停止命令，中断当前播放 */
-    audio_cmd_t stop_cmd = { .type = AUDIO_CMD_STOP };
-    xQueueSend(audio_cmd_queue, &stop_cmd, 0);
-
-    /* 发送 MP3 文件播放命令到队列 */
-    audio_cmd_t cmd = {
-        .type = AUDIO_CMD_PLAY_MP3,
+    // 0. 配置 MAX98357A SD 引脚（默认高电平，功放开启）
+    gpio_config_t sd_cfg = {
+        .pin_bit_mask = BIT64(AUDIO_SD_PIN),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
     };
-    strncpy(cmd.filepath, filepath, AUDIO_FILEPATH_MAX - 1);
-    cmd.filepath[AUDIO_FILEPATH_MAX - 1] = '\0';
+    gpio_config(&sd_cfg);
+    gpio_set_level(AUDIO_SD_PIN, 1);   // 初始：开启功放
 
-    if (xQueueSend(audio_cmd_queue, &cmd, portMAX_DELAY) != pdTRUE) {
-        ESP_LOGE(TAG, "发送 MP3 命令失败");
-        return ESP_FAIL;
-    }
+    // 1. 初始化 I2S 通道
+    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &s_tx_chan, NULL));
 
-    return ESP_OK;
+    i2s_std_config_t std_cfg = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(48000),
+        .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO),
+        .gpio_cfg = {
+            .mclk = I2S_GPIO_UNUSED,
+            .bclk = AUDIO_BCLK_PIN,
+            .ws = AUDIO_WS_PIN,
+            .dout = AUDIO_DIN_PIN,
+            .din = I2S_GPIO_UNUSED,
+            .invert_flags = {
+                .mclk_inv = false,
+                .bclk_inv = false,
+                .ws_inv = false,
+            },
+        },
+    };
+
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_tx_chan, &std_cfg));
+    audio_enable();
+
+    ESP_LOGI(TAG, "I2S initialized (BCLK=%d, WS=%d, DIN=%d)",
+             AUDIO_BCLK_PIN, AUDIO_WS_PIN, AUDIO_DIN_PIN);
+
+    // 2. 初始化 audio_player 库
+    audio_player_config_t config = {
+        .mute_fn   = audio_mute_fn,
+        .write_fn  = audio_write_fn,
+        .clk_set_fn = audio_reconfig_clk,
+        .priority  = 5,
+        .coreID    = 0,
+    };
+
+    ESP_ERROR_CHECK(audio_player_new(config));
+    ESP_LOGI(TAG, "Audio player initialized");
 }
 
-/*--------------------------------------------------------------------*/
-esp_err_t audio_play_pcm(uint8_t *pcm_data, size_t pcm_size)
+/* ================================================================== *
+ *  播放控制 API                                                        *
+ * ================================================================== */
+
+esp_err_t audio_play_mp3(const char *path)
 {
-    if (pcm_data == NULL || pcm_size == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (audio_cmd_queue == NULL || audio_task_handle == NULL) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    /* 先发送停止命令，中断当前播放 */
-    audio_cmd_t stop_cmd = { .type = AUDIO_CMD_STOP };
-    xQueueSend(audio_cmd_queue, &stop_cmd, 0);
-
-    /* 发送 PCM 播放命令到队列 */
-    audio_cmd_t cmd = {
-        .type = AUDIO_CMD_PLAY_PCM,
-        .buf ={
-            .data = pcm_data,
-            .size = pcm_size
-        }
-    };
-    if (xQueueSend(audio_cmd_queue, &cmd, portMAX_DELAY) != pdTRUE) {
-        ESP_LOGE(TAG, "发送 PCM 命令失败");
-        return ESP_FAIL;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        ESP_LOGE(TAG, "打开文件失败: %s", path);
+        return ESP_ERR_NOT_FOUND;
     }
 
-    return ESP_OK;
+    esp_err_t ret = audio_player_play(fp);
+    if (ret != ESP_OK) {
+        fclose(fp);
+        ESP_LOGE(TAG, "audio_player_play 失败: %s", path);
+    } else {
+        ESP_LOGI(TAG, "开始播放: %s", path);
+    }
+    return ret;
 }
 
-/*--------------------------------------------------------------------*/
 esp_err_t audio_stop(void)
 {
-    if (audio_cmd_queue == NULL) {
-        return ESP_ERR_INVALID_STATE;
+    return audio_player_stop();
+}
+
+esp_err_t audio_pause(void)
+{
+    esp_err_t ret = audio_player_pause();
+    if (ret == ESP_OK) {
+        audio_mute_fn(AUDIO_PLAYER_MUTE);   // SD=LOW → 暂停时关断功放
+    }
+    return ret;
+}
+
+esp_err_t audio_resume(void)
+{
+    audio_mute_fn(AUDIO_PLAYER_UNMUTE);     // SD=HIGH → 恢复前开启功放
+    esp_err_t ret = audio_player_resume();
+    return ret;
+}
+
+audio_player_state_t audio_get_state(void)
+{
+    return audio_player_get_state();
+}
+
+/* ================================================================== *
+ *  MP3 时长解析                                                        *
+ * ================================================================== */
+
+esp_err_t audio_get_mp3_duration_ms(const char *path, uint32_t *ms)
+{
+    if (!ms) return ESP_ERR_INVALID_ARG;
+    *ms = 0;
+
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return ESP_ERR_NOT_FOUND;
+
+    uint8_t buf[1024];
+    size_t n;
+    int sync_off = -1, total_frames = 0;
+    size_t id3_skip = 0;
+
+    /* ---- 跳过 ID3v2 ---- */
+    n = fread(buf, 1, 10, fp);
+    if (n >= 10 && memcmp(buf, "ID3", 3) == 0) {
+        id3_skip = ((buf[6]&0x7f)<<21)|((buf[7]&0x7f)<<14)|((buf[8]&0x7f)<<7)|(buf[9]&0x7f);
+        id3_skip += 10;
+        fseek(fp, (long)id3_skip, SEEK_SET);
     }
 
-    audio_cmd_t cmd = { .type = AUDIO_CMD_STOP };
-    if (xQueueSend(audio_cmd_queue, &cmd, 0) != pdTRUE) {
-        ESP_LOGW(TAG, "发送停止命令失败");
-        return ESP_FAIL;
+    /* ---- 找第一个帧同步字 0xFFE0 ---- */
+    n = fread(buf, 1, sizeof(buf), fp);
+    if (n < 4) { fclose(fp); return ESP_FAIL; }
+    for (size_t i = 0; i < n - 3; i++) {
+        if (buf[i] == 0xFF && (buf[i+1] & 0xE0) == 0xE0) { sync_off = (int)i; break; }
+    }
+    if (sync_off < 0) { fclose(fp); return ESP_FAIL; }
+
+    uint8_t *fh = buf + sync_off;
+
+    /* ---- 从帧头提取采样率 ---- */
+    int ver = (fh[1] >> 3) & 3;     /* 3=MPEG1, 2=MPEG2, 0=MPEG2.5 */
+    int sidx = (fh[2] >> 2) & 3;    /* 采样率索引 */
+    if (sidx == 3) { fclose(fp); return ESP_FAIL; }
+    static const int sr_tab[3][3] = {{44100,48000,32000},{22050,24000,16000},{11025,12000,8000}};
+    int sr = sr_tab[ver==3?0:ver==2?1:2][sidx];
+    int spf = (ver == 3) ? 1152 : 576;   /* 每帧样本数 */
+    int mono = ((fh[2] >> 6) & 3) == 3;  /* 单声道? */
+    int side = (ver == 3) ? (mono ? 17 : 32) : (mono ? 9 : 17);
+
+    /* ---- 查找 Xing/Info 头（VBR 文件） ---- */
+    int xo = sync_off + 4 + side;
+    if ((int)n - xo >= 8 &&
+        (memcmp(buf + xo, "Xing", 4) == 0 || memcmp(buf + xo, "Info", 4) == 0))
+    {
+        uint32_t fl;
+        memcpy(&fl, buf + xo + 4, 4);
+        fl = __builtin_bswap32(fl);
+        if (fl & 1) {
+            memcpy(&total_frames, buf + xo + 8, 4);
+            total_frames = (int)__builtin_bswap32((uint32_t)total_frames);
+        }
     }
 
+    /* ---- 计算时长 ---- */
+    if (total_frames > 0) {
+        *ms = (uint32_t)((uint64_t)total_frames * spf * 1000 / sr);
+    } else {
+        fseek(fp, 0, SEEK_END);
+        long flen = ftell(fp);
+        if (flen <= (long)id3_skip) { fclose(fp); return ESP_FAIL; }
+        long abytes = flen - (long)id3_skip;
+        int br_idx = (fh[2] >> 4) & 0x0F;
+        static const int br_tab[16] = {0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0};
+        int br = br_tab[br_idx];           /* kbps */
+        int pad = (fh[2] >> 1) & 1;
+        int fsz = ver == 3 ? (144000 * br / sr + pad) : (72000 * br / sr + pad);
+        if (fsz <= 0) { fclose(fp); return ESP_FAIL; }
+        *ms = (uint32_t)((uint64_t)(abytes / fsz) * spf * 1000 / sr);
+    }
+
+    if (*ms > 0) *ms += 500;  /* 四舍五入 */
+    fclose(fp);
     return ESP_OK;
 }
 
-/*--------------------------------------------------------------------*/
-bool audio_is_playing(void)
-{
-    return is_playing;
-}

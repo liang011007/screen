@@ -13,6 +13,30 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.0.6
+  chmorgan/esp-audio-player:
+    component_hash: a19dba40c076e59baaf6383041b6feeb25135dbc5a5b8bcc6b497d8d947095c6
+    dependencies:
+    - name: chmorgan/esp-libhelix-mp3
+      registry_url: https://components.espressif.com
+      require: private
+      version: '>=1.0.0,<2.0.0'
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.1.0
+  chmorgan/esp-libhelix-mp3:
+    component_hash: cbb76089dc2c5749f7b470e2e70aedc44c9da519e04eb9a67d4c7ec275229e53
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.1.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.0.3
   espressif/cmake_utilities:
     component_hash: 351350613ceafba240b761b4ea991e0f231ac7a9f59a9ee901f751bddc0bb18f
     dependencies:
@@ -23,16 +47,6 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
-  espressif/esp_audio_codec:
-    component_hash: 16e2880dbdd5a72264051f750f33a6e5a38fd25621c83e3a32a85a152d2d2643
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=4.4'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 2.5.0
   espressif/esp_lcd_ili9341:
     component_hash: 0baab584e0e490511d6bdbae6aa045130424d732ecdaad6cd1d3bd3c0abe2c30
     dependencies:
@@ -70,10 +84,11 @@ dependencies:
     version: 9.5.0
 direct_dependencies:
 - atanisoft/esp_lcd_touch_xpt2046
-- espressif/esp_audio_codec
+- chmorgan/esp-audio-player
+- chmorgan/esp-libhelix-mp3
 - espressif/esp_lcd_ili9341
 - idf
 - lvgl/lvgl
-manifest_hash: faf53bab495167e3e5692e5626801f791ae5eb6b9387ba39fa94138a2b427fa1
+manifest_hash: 30ac22b0eeeb22c5e528b1c9495186628f360814c87d5724405f9f84a4a98026
 target: esp32s3
 version: 3.0.0

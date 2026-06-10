@@ -10,7 +10,6 @@
 extern "C" {
 #endif
 
-void play_pause_event(lv_event_t * e);
 
 #ifdef __cplusplus
 } /*extern "C"*/

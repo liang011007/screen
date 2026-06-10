@@ -5,7 +5,4 @@
 
 #include "ui.h"
 
-void play_pause_event(lv_event_t * e)
-{
-	// Your code here
-}
+

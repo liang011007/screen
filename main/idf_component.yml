@@ -18,4 +18,6 @@ dependencies:
   lvgl/lvgl: ^9.5.0
   espressif/esp_lcd_ili9341: ^2.0.2
   atanisoft/esp_lcd_touch_xpt2046: ^1.0.6
-  espressif/esp_audio_codec: ^2.5.0
+
+  chmorgan/esp-libhelix-mp3: ^1.0.3
+  chmorgan/esp-audio-player: ^1.1.0

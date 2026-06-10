@@ -4,6 +4,19 @@
 // Project name: SquareLine_Project
 
 #include "../ui.h"
+#include "audio_driver.h"
+#include "audio_player.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "widgets/label/lv_label.h"
+#include <dirent.h>
+#include <stdint.h>
+#include <string.h>
+
+#define TAG "MUSICPAGE"
+#define MAX_SONGS   50
+#define MAX_PATH    300
+#define MAX_NAME    64
 
 lv_obj_t * ui_musicpage = NULL;
 lv_obj_t * ui_musicbody = NULL;
@@ -15,11 +28,79 @@ lv_obj_t * ui_playbar = NULL;
 lv_obj_t * ui_prevbtn = NULL;
 lv_obj_t * ui_nextbtn = NULL;
 lv_obj_t * ui_mode = NULL;
-lv_obj_t * ui_play = NULL;
+lv_obj_t * ui_play_state = NULL;
 lv_obj_t * ui_musiclist = NULL;
+lv_obj_t * ui_song_list_panel = NULL;
 lv_obj_t * ui_Label2 = NULL;
 lv_obj_t * ui_Label3 = NULL;
 lv_obj_t * ui_Slider1 = NULL;
+lv_timer_t * timer = NULL;
+
+typedef struct 
+{
+    char path[MAX_PATH];
+    char name[MAX_NAME];
+    audio_player_state_t music_state;
+    uint32_t duration_ms;       /* 歌曲时长（毫秒），0 表示未知 */
+    char duration_str[12];      /* 格式化的 mm:ss 字符串 */
+} music_data;
+
+static uint32_t music_now = 0;
+static music_data music_list[MAX_SONGS];
+static int music_count = 0;
+static int music_current = -1;
+
+/** 扫描 /sdcard 下所有 .mp3 文件 */
+static void scan_sdcard_music(void)
+{
+    DIR *dir = opendir("/sdcard");
+    if (!dir) {
+        ESP_LOGE(TAG, "无法打开 /sdcard");
+        return;
+    }
+
+    music_count = 0;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL && music_count < MAX_SONGS) {
+        const char *ext = strrchr(entry->d_name, '.');
+        if (ext && strcasecmp(ext, ".mp3") == 0) {
+            music_data *m = &music_list[music_count];
+            snprintf(m->path, MAX_PATH,
+                     "/sdcard/%s", entry->d_name);
+            // 去掉 .mp3 后缀作为显示名
+            size_t len = ext - entry->d_name;
+            size_t copy_len = len < MAX_NAME - 1 ? len : MAX_NAME - 1;
+            memcpy(m->name, entry->d_name, copy_len);
+            m->name[copy_len] = '\0';
+            m->music_state = AUDIO_PLAYER_STATE_IDLE;
+
+            // 解析时长并格式化为 mm:ss
+            audio_get_mp3_duration_ms(m->path, &m->duration_ms);
+            if (m->duration_ms > 0) {
+                unsigned int secs = m->duration_ms / 1000;
+                snprintf(m->duration_str, sizeof(m->duration_str),
+                         "%02u:%02u", secs / 60, secs % 60);
+            } else {
+                snprintf(m->duration_str, sizeof(m->duration_str), "--:--");
+            }
+
+            music_count++;
+        }
+    }
+    closedir(dir);
+    ESP_LOGI(TAG, "找到 %d 首歌曲", music_count);
+
+    // 打印每首歌的时长信息
+    for (int i = 0; i < music_count; i++) {
+        uint32_t sec = music_list[i].duration_ms / 1000;
+        ESP_LOGI(TAG, "  [%d] %s  %02u:%02u",
+                 i, music_list[i].name,
+                 sec / 60, sec % 60);
+    }
+
+    // 默认选中第一首
+    if (music_count > 0) music_current = 0;
+}
 // event funtions
 void ui_event_back(lv_event_t * e)
 {
@@ -35,16 +116,30 @@ void ui_event_prevbtn(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+        music_current--;
+        if(music_current==0) music_current = music_count;
+        if (audio_play_mp3(music_list[music_current].path) == ESP_OK) {
+                lv_image_set_src(ui_play_state, &ui_img_zanting_png);
+                lv_label_set_text(ui_title, music_list[music_current].name);
+                lv_label_set_text(ui_Label3, music_list[music_current].duration_str);
+                music_now = 0;
+            }
     }
 }
 
 void ui_event_nextbtn(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
-
+    
     if(event_code == LV_EVENT_CLICKED) {
-        
+        music_current++;
+        if(music_current==music_count) music_current=0;
+        if (audio_play_mp3(music_list[music_current].path) == ESP_OK) {
+                lv_image_set_src(ui_play_state, &ui_img_zanting_png);
+                lv_label_set_text(ui_title, music_list[music_current].name);
+                lv_label_set_text(ui_Label3, music_list[music_current].duration_str);
+                music_now = 0;
+            }
     }
 }
 
@@ -53,17 +148,59 @@ void ui_event_mode(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+       
     }
 }
 
-void ui_event_play(lv_event_t * e)
+void ui_event_play_state(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        play_pause_event(e);
+        if (music_current < 0) return;
+        music_data *m = &music_list[music_current];
+
+        audio_player_state_t state = audio_get_state();
+        switch (state) {
+        case AUDIO_PLAYER_STATE_IDLE:
+            if (audio_play_mp3(m->path) == ESP_OK) {
+                lv_image_set_src(ui_play_state, &ui_img_zanting_png);
+            }
+            break;
+        case AUDIO_PLAYER_STATE_PLAYING:
+            ESP_LOGI(TAG,"暂停播放..");
+            if (audio_pause() == ESP_OK) {
+                lv_image_set_src(ui_play_state, &ui_img_bofang_png);
+            }
+            break;
+        case AUDIO_PLAYER_STATE_PAUSE:
+            ESP_LOGI(TAG,"恢复播放..");
+            if (audio_resume() == ESP_OK) {
+                lv_image_set_src(ui_play_state, &ui_img_zanting_png);
+            }
+            break;
+        default:
+            break;
+        }
     }
+}
+
+static void on_song_selected(lv_event_t * e)
+{
+    lv_obj_t *btn = lv_event_get_target_obj(e);
+    int index = (int)(intptr_t)lv_obj_get_user_data(btn);
+    if (index < 0 || index >= music_count) return;
+
+    // 开始播放新歌
+    if (audio_play_mp3(music_list[index].path) == ESP_OK) {
+        music_current = index;
+        lv_label_set_text(ui_title, music_list[index].name);
+        lv_label_set_text(ui_Label3, music_list[music_current].duration_str);
+        lv_image_set_src(ui_play_state, &ui_img_zanting_png);
+    }
+
+    // 隐藏列表
+    lv_obj_add_flag(ui_song_list_panel, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ui_event_musiclist(lv_event_t * e)
@@ -71,14 +208,61 @@ void ui_event_musiclist(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+        if (lv_obj_has_flag(ui_song_list_panel, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_remove_flag(ui_song_list_panel, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(ui_song_list_panel);
+        } else {
+            lv_obj_add_flag(ui_song_list_panel, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 }
+
+void my_timer(lv_timer_t * tmr)
+{
+    uint32_t *now = (uint32_t *)lv_timer_get_user_data(tmr);
+    if (audio_get_state() != AUDIO_PLAYER_STATE_PLAYING) return;
+
+    *now += 1000;
+
+    /* 检查是否播完，切换下一首 */
+    if (music_current >= 0 && *now >= music_list[music_current].duration_ms) {
+        *now = 0;
+        /* 自动下一首 */
+        music_current++;
+        if (music_current >= music_count) music_current = 0;
+        if (audio_play_mp3(music_list[music_current].path) == ESP_OK) {
+            lv_label_set_text(ui_title, music_list[music_current].name);
+            lv_label_set_text(ui_Label3, music_list[music_current].duration_str);
+            lv_image_set_src(ui_play_state, &ui_img_zanting_png);
+        }
+        lv_label_set_text(ui_Label2, "00:00");
+        lv_slider_set_value(ui_Slider1, 0, LV_ANIM_OFF);
+        return;
+    }
+
+    /* 更新时间显示 */
+    unsigned int secs = *now / 1000;
+    char buf[12];
+    snprintf(buf, sizeof(buf), "%02u:%02u", secs / 60, secs % 60);
+    lv_label_set_text(ui_Label2, buf);
+
+    /* 更新进度条 */
+    if (music_current >= 0 && music_list[music_current].duration_ms > 0) {
+        int val = (int)((uint64_t)*now * 100 / music_list[music_current].duration_ms);
+        lv_slider_set_value(ui_Slider1, val, LV_ANIM_OFF);
+    }
+}
+
 
 // build funtions
 
 void ui_musicpage_screen_init(void)
 {
+    // 首次使用时扫描 SD 卡歌曲
+    if (music_count == 0) {
+        scan_sdcard_music();
+    }
+
     ui_musicpage = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_musicpage, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
     lv_obj_set_style_text_font(ui_musicpage, ui_font_cnfont20, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -104,12 +288,14 @@ void ui_musicpage_screen_init(void)
     lv_obj_set_style_image_recolor_opa(ui_back, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_title = lv_label_create(ui_musicbody);
-    lv_obj_set_width(ui_title, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_width(ui_title, 200);   /// 限制宽度，防止长歌名撑爆布局
     lv_obj_set_height(ui_title, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_x(ui_title, 0);
     lv_obj_set_y(ui_title, 10);
     lv_obj_set_align(ui_title, LV_ALIGN_TOP_MID);
-    lv_label_set_text(ui_title, "晴天-周杰伦");
+    lv_label_set_text(ui_title, music_current >= 0 ? music_list[music_current].name : "");
+    lv_label_set_long_mode(ui_title, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(ui_title, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(ui_title, lv_color_hex(0xD2CDCD), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_title, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -173,15 +359,22 @@ void ui_musicpage_screen_init(void)
     lv_obj_add_flag(ui_mode, LV_OBJ_FLAG_CLICKABLE);     /// Flags
     lv_obj_remove_flag(ui_mode, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
 
-    ui_play = lv_image_create(ui_playbar);
-    lv_image_set_src(ui_play, &ui_img_zanting_png);
-    lv_obj_set_width(ui_play, LV_SIZE_CONTENT);   /// 32
-    lv_obj_set_height(ui_play, LV_SIZE_CONTENT);    /// 32
-    lv_obj_set_x(ui_play, 1);
-    lv_obj_set_y(ui_play, 0);
-    lv_obj_set_align(ui_play, LV_ALIGN_CENTER);
-    lv_obj_add_flag(ui_play, LV_OBJ_FLAG_CLICKABLE);     /// Flags
-    lv_obj_remove_flag(ui_play, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    ui_play_state = lv_image_create(ui_playbar);
+    if (music_current >= 0 && audio_get_state() == AUDIO_PLAYER_STATE_PLAYING)
+    {
+        lv_image_set_src(ui_play_state, &ui_img_zanting_png);
+    }else
+    {
+        lv_image_set_src(ui_play_state, &ui_img_bofang_png);
+    }
+    
+    lv_obj_set_width(ui_play_state, LV_SIZE_CONTENT);   /// 32
+    lv_obj_set_height(ui_play_state, LV_SIZE_CONTENT);    /// 32
+    lv_obj_set_x(ui_play_state, 1);
+    lv_obj_set_y(ui_play_state, 0);
+    lv_obj_set_align(ui_play_state, LV_ALIGN_CENTER);
+    lv_obj_add_flag(ui_play_state, LV_OBJ_FLAG_CLICKABLE);     /// Flags
+    lv_obj_remove_flag(ui_play_state, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
 
     ui_musiclist = lv_image_create(ui_playbar);
     lv_image_set_src(ui_musiclist, &ui_img_yinleliebiao_png);
@@ -192,6 +385,49 @@ void ui_musicpage_screen_init(void)
     lv_obj_set_align(ui_musiclist, LV_ALIGN_RIGHT_MID);
     lv_obj_add_flag(ui_musiclist, LV_OBJ_FLAG_CLICKABLE);     /// Flags
     lv_obj_remove_flag(ui_musiclist, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+
+    // 歌单列表面板
+    ui_song_list_panel = lv_obj_create(ui_musicpage);
+    lv_obj_set_size(ui_song_list_panel, 220, 240);
+    lv_obj_set_align(ui_song_list_panel, LV_ALIGN_CENTER);
+    lv_obj_set_style_bg_color(ui_song_list_panel, lv_color_hex(0x333333), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_song_list_panel, 220, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_radius(ui_song_list_panel, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(ui_song_list_panel, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_add_flag(ui_song_list_panel, LV_OBJ_FLAG_HIDDEN);  // 默认隐藏
+
+    // 标题
+    lv_obj_t *list_title = lv_label_create(ui_song_list_panel);
+    lv_label_set_text(list_title, "歌曲列表");
+    lv_obj_set_width(list_title, lv_pct(100));
+    lv_obj_set_height(list_title, 24);
+    lv_obj_set_style_text_align(list_title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(list_title, lv_color_hex(0xFFFFFF), 0);
+
+    // 滚动容器（标题下方）
+    lv_obj_t *list_cont = lv_obj_create(ui_song_list_panel);
+    lv_obj_remove_style_all(list_cont);
+    lv_obj_set_width(list_cont, lv_pct(100));
+    lv_obj_set_height(list_cont, lv_pct(100));
+    lv_obj_set_y(list_cont, 28);   // 留出标题空间
+    lv_obj_set_style_pad_all(list_cont, 2, 0);
+    lv_obj_set_style_pad_row(list_cont, 6, 0);
+    lv_obj_set_flex_flow(list_cont, LV_FLEX_FLOW_COLUMN);
+
+    for (int i = 0; i < music_count; i++) {
+        lv_obj_t *btn = lv_btn_create(list_cont);
+        lv_obj_set_width(btn, lv_pct(100));
+        lv_obj_set_height(btn, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_all(btn, 6, 0);
+
+        lv_obj_t *label = lv_label_create(btn);
+        lv_label_set_text(label, music_list[i].name);
+        lv_obj_set_width(label, lv_pct(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+
+        lv_obj_set_user_data(btn, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(btn, on_song_selected, LV_EVENT_CLICKED, NULL);
+    }
 
     ui_Label2 = lv_label_create(ui_musicpage);
     lv_obj_set_width(ui_Label2, LV_SIZE_CONTENT);   /// 1
@@ -209,7 +445,7 @@ void ui_musicpage_screen_init(void)
     lv_obj_set_x(ui_Label3, 115);
     lv_obj_set_y(ui_Label3, 53);
     lv_obj_set_align(ui_Label3, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_Label3, "99:99");
+    lv_label_set_text(ui_Label3, music_current >= 0 ? music_list[music_current].duration_str : "99:99");
     lv_obj_set_style_text_color(ui_Label3, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_Label3, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -221,7 +457,9 @@ void ui_musicpage_screen_init(void)
     lv_obj_set_x(ui_Slider1, 8);
     lv_obj_set_y(ui_Slider1, 52);
     lv_obj_set_align(ui_Slider1, LV_ALIGN_CENTER);
-
+    lv_obj_remove_flag(ui_Slider1, LV_OBJ_FLAG_CLICKABLE);  /* 只显示进度，禁止拖动 */
+   
+    timer = lv_timer_create(my_timer, 1000,  &music_now);
     //Compensating for LVGL9.1 draw crash with bar/slider max value when top-padding is nonzero and right-padding is 0
     if(lv_obj_get_style_pad_top(ui_Slider1, LV_PART_MAIN) > 0) lv_obj_set_style_pad_right(ui_Slider1,
                                                                                               lv_obj_get_style_pad_right(ui_Slider1, LV_PART_MAIN) + 1, LV_PART_MAIN);
@@ -229,9 +467,9 @@ void ui_musicpage_screen_init(void)
     lv_obj_add_event_cb(ui_prevbtn, ui_event_prevbtn, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_nextbtn, ui_event_nextbtn, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_mode, ui_event_mode, LV_EVENT_ALL, NULL);
-    lv_obj_add_event_cb(ui_play, ui_event_play, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_play_state, ui_event_play_state, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_musiclist, ui_event_musiclist, LV_EVENT_ALL, NULL);
-
+   
 }
 
 void ui_musicpage_screen_destroy(void)
@@ -249,10 +487,12 @@ void ui_musicpage_screen_destroy(void)
     ui_prevbtn = NULL;
     ui_nextbtn = NULL;
     ui_mode = NULL;
-    ui_play = NULL;
+    ui_play_state = NULL;
     ui_musiclist = NULL;
+    ui_song_list_panel = NULL;
     ui_Label2 = NULL;
     ui_Label3 = NULL;
     ui_Slider1 = NULL;
+    timer = NULL;
 
 }

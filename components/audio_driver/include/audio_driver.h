@@ -1,67 +1,47 @@
 #pragma once
 
-#include <stdint.h>
-#include <stddef.h>
+#include <esp_err.h>
 #include <stdbool.h>
-#include "esp_err.h"
-#include "hal/gpio_types.h"
+#include "audio_player.h"
 
-#define AUDIO_DIN_PIN   GPIO_NUM_8
-#define AUDIO_BCLK_PIN  GPIO_NUM_2
-#define AUDIO_WS_PIN    GPIO_NUM_1
-
-#ifdef __cplusplus
-extern "C" {
-#endif
+#define AUDIO_DIN_PIN   GPIO_NUM_19
+#define AUDIO_BCLK_PIN  GPIO_NUM_20
+#define AUDIO_WS_PIN    GPIO_NUM_21
+#define AUDIO_SD_PIN    GPIO_NUM_45
 
 /**
- * @brief  初始化 I2S 音频驱动并创建音频任务
- *
- * @return
- *      - ESP_OK    成功
- *      - others    ESP-IDF 错误码
+ * @brief 初始化 I2S 音频输出
  */
-esp_err_t audio_init(void);
+void audio_init(void);
 
 /**
- * @brief  从文件流式播放 MP3 音频（非阻塞，通过任务处理）
- *
- * @param[in]  filepath  MP3 文件路径（如 "/spiffs/sun.mp3"）
- *
- * @return
- *      - ESP_OK             成功
- *      - ESP_ERR_INVALID_ARG 参数无效
- *      - ESP_FAIL           文件打开失败
+ * @brief 播放 MP3 文件（路径为挂载点中的绝对路径，如 "/sdcard/test.mp3"）
+ * @return ESP_OK 表示已加入播放队列
  */
-esp_err_t audio_play_mp3(const char *filepath);
+esp_err_t audio_play_mp3(const char *path);
 
 /**
- * @brief  通过 I2S 播放原始 PCM 数据（非阻塞，通过任务处理）
- *
- * @param[in]  pcm_data  PCM 数据缓冲区指针（需保持有效）
- * @param[in]  pcm_size  PCM 数据大小（字节）
- *
- * @return
- *      - ESP_OK             成功
- *      - ESP_ERR_INVALID_ARG 参数无效
+ * @brief 获取 MP3 文件时长（毫秒）
+ * @param path  MP3 文件路径
+ * @param[out] ms  返回时长（毫秒），失败时为 0
+ * @return ESP_OK 成功，ESP_FAIL 解析失败
  */
-esp_err_t audio_play_pcm(uint8_t *pcm_data, size_t pcm_size);
+esp_err_t audio_get_mp3_duration_ms(const char *path, uint32_t *ms);
 
 /**
- * @brief  停止当前播放
- *
- * @return
- *      - ESP_OK    成功
+ * @brief 停止播放
  */
 esp_err_t audio_stop(void);
 
 /**
- * @brief  检查是否正在播放
- *
- * @return true 正在播放，false 未播放
+ * @brief 暂停播放
  */
-bool audio_is_playing(void);
+esp_err_t audio_pause(void);
 
-#ifdef __cplusplus
-}
-#endif
+/**
+ * @brief 恢复播放
+ */
+esp_err_t audio_resume(void);
+
+audio_player_state_t audio_get_state(void);
+

@@ -35,7 +35,7 @@ static bool s_sd_inited = false;
 static esp_err_t sd_wait_data_token(void)
 {
     uint8_t rx;
-    int timeout = 100000;
+    int timeout = 10000;
     while (timeout--) {
         spi_transaction_t t = {
             .length    = 1 * 8,
@@ -45,6 +45,7 @@ static esp_err_t sd_wait_data_token(void)
         };
         spi_device_transmit(s_spi_device, &t);
         if (rx == 0xFE) return ESP_OK;
+        if ((timeout % 100) == 0) taskYIELD();   /* 每 100 次让出 CPU，避免饿死低优先级任务 */
     }
     return ESP_ERR_TIMEOUT;
 }
@@ -95,68 +96,87 @@ esp_err_t sd_send_cmd(uint8_t cmd_index, uint32_t arg, uint8_t *rx, size_t rx_da
  *  数据块读写                                                         *
  * ================================================================== */
 
-static esp_err_t sd_read_block(uint32_t sector, uint8_t *buf)
+/* ------------------------------------------------------------------ *
+ *  读写 — 持锁批量执行 CMD17 / CMD24                                  *
+ * ------------------------------------------------------------------ */
+
+/* 持锁批量读 CMD17 */
+static esp_err_t sd_read_blocks(uint32_t sector, uint8_t *buf, uint32_t count)
 {
-    uint32_t addr = s_sd_info.is_sdhc ? sector : sector * s_sd_info.sector_size;
     spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
+    esp_err_t ret = ESP_OK;
 
-    uint8_t r1;
-    esp_err_t ret = sd_send_cmd(17, addr, &r1, 1);
-    if (ret != ESP_OK || r1 != 0x00) { spi_device_release_bus(s_spi_device); return ESP_FAIL; }
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t addr = s_sd_info.is_sdhc ? sector + i : (sector + i) * s_sd_info.sector_size;
 
-    ret = sd_wait_data_token();
-    if (ret != ESP_OK) { spi_device_release_bus(s_spi_device); return ret; }
+        uint8_t r1;
+        ret = sd_send_cmd(17, addr, &r1, 1);
+        if (ret != ESP_OK || r1 != 0x00) { ret = ESP_FAIL; break; }
 
-    size_t sz = s_sd_info.sector_size + 2;
-    uint8_t *dummy = heap_caps_malloc(sz, MALLOC_CAP_DMA);
-    uint8_t *rd    = heap_caps_malloc(sz, MALLOC_CAP_DMA);
-    if (!dummy || !rd) { free(dummy); free(rd); spi_device_release_bus(s_spi_device); return ESP_ERR_NO_MEM; }
-    memset(dummy, 0xFF, sz);
+        ret = sd_wait_data_token();
+        if (ret != ESP_OK) break;
 
-    spi_transaction_t t = { .length = sz * 8, .tx_buffer = dummy, .rxlength = sz * 8, .rx_buffer = rd };
-    ret = spi_device_transmit(s_spi_device, &t);
-    if (ret == ESP_OK) memcpy(buf, rd, s_sd_info.sector_size);
-    free(dummy); free(rd);
+        size_t sz = s_sd_info.sector_size + 2;
+        uint8_t *dummy = heap_caps_malloc(sz, MALLOC_CAP_DMA);
+        uint8_t *rd    = heap_caps_malloc(sz, MALLOC_CAP_DMA);
+        if (!dummy || !rd) { free(dummy); free(rd); ret = ESP_ERR_NO_MEM; break; }
+        memset(dummy, 0xFF, sz);
+
+        spi_transaction_t t = { .length = sz * 8, .tx_buffer = dummy, .rxlength = sz * 8, .rx_buffer = rd };
+        ret = spi_device_transmit(s_spi_device, &t);
+        if (ret == ESP_OK) memcpy(buf + i * s_sd_info.sector_size, rd, s_sd_info.sector_size);
+        free(dummy); free(rd);
+        if (ret != ESP_OK) break;
+    }
+
     spi_device_release_bus(s_spi_device);
     return ret;
 }
 
-static esp_err_t sd_write_block(uint32_t sector, const uint8_t *buf)
+/* 持锁批量写 CMD24 */
+static esp_err_t sd_write_blocks(uint32_t sector, const uint8_t *buf, uint32_t count)
 {
-    uint32_t addr = s_sd_info.is_sdhc ? sector : sector * s_sd_info.sector_size;
     spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
+    esp_err_t ret = ESP_OK;
 
-    uint8_t r1;
-    esp_err_t ret = sd_send_cmd(24, addr, &r1, 1);
-    if (ret != ESP_OK || r1 != 0x00) { spi_device_release_bus(s_spi_device); return ESP_FAIL; }
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t addr = s_sd_info.is_sdhc ? sector + i : (sector + i) * s_sd_info.sector_size;
 
-    size_t sz = s_sd_info.sector_size + 3;
-    uint8_t *tx = heap_caps_malloc(sz, MALLOC_CAP_DMA);
-    if (!tx) { spi_device_release_bus(s_spi_device); return ESP_ERR_NO_MEM; }
-    tx[0] = 0xFE; memcpy(tx + 1, buf, s_sd_info.sector_size);
-    tx[s_sd_info.sector_size + 1] = 0xFF;
-    tx[s_sd_info.sector_size + 2] = 0xFF;
+        uint8_t r1;
+        ret = sd_send_cmd(24, addr, &r1, 1);
+        if (ret != ESP_OK || r1 != 0x00) { ret = ESP_FAIL; break; }
 
-    spi_transaction_t t = { .length = sz * 8, .tx_buffer = tx };
-    ret = spi_device_transmit(s_spi_device, &t); free(tx);
-    if (ret != ESP_OK) { spi_device_release_bus(s_spi_device); return ret; }
+        size_t sz = s_sd_info.sector_size + 3;
+        uint8_t *tx = heap_caps_malloc(sz, MALLOC_CAP_DMA);
+        if (!tx) { ret = ESP_ERR_NO_MEM; break; }
+        tx[0] = 0xFE;
+        memcpy(tx + 1, buf + i * s_sd_info.sector_size, s_sd_info.sector_size);
+        tx[s_sd_info.sector_size + 1] = 0xFF;
+        tx[s_sd_info.sector_size + 2] = 0xFF;
 
-    uint8_t dr;
-    t.length = 1 * 8; t.tx_buffer = &(uint8_t){0xFF}; t.rxlength = 1 * 8; t.rx_buffer = &dr;
-    spi_device_transmit(s_spi_device, &t);
-    if ((dr & 0x1F) != 0x05) {
-        ESP_LOGE(TAG, "写拒绝 data_resp=0x%02x", dr);
-        spi_device_release_bus(s_spi_device); return ESP_FAIL;
-    }
+        spi_transaction_t t = { .length = sz * 8, .tx_buffer = tx };
+        ret = spi_device_transmit(s_spi_device, &t); free(tx);
+        if (ret != ESP_OK) break;
 
-    int busy = 100000;
-    while (busy--) {
-        t.length = 1 * 8; t.tx_buffer = &(uint8_t){0xFF}; t.rxlength = 1 * 8; t.rx_buffer = &r1;
+        uint8_t dr;
+        t.length = 1 * 8; t.tx_buffer = &(uint8_t){0xFF}; t.rxlength = 1 * 8; t.rx_buffer = &dr;
         spi_device_transmit(s_spi_device, &t);
-        if (r1 == 0xFF) break;
+        if ((dr & 0x1F) != 0x05) {
+            ESP_LOGE(TAG, "写拒绝 data_resp=0x%02x block=%lu", dr, (unsigned long)(sector + i));
+            ret = ESP_FAIL; break;
+        }
+
+        int busy = 100000;
+        while (busy--) {
+            t.length = 1 * 8; t.tx_buffer = &(uint8_t){0xFF}; t.rxlength = 1 * 8; t.rx_buffer = &r1;
+            spi_device_transmit(s_spi_device, &t);
+            if (r1 == 0xFF) break;
+        }
+        if (busy <= 0) { ret = ESP_ERR_TIMEOUT; break; }
     }
+
     spi_device_release_bus(s_spi_device);
-    return (busy > 0) ? ESP_OK : ESP_ERR_TIMEOUT;
+    return ret;
 }
 
 /* ================================================================== *
@@ -284,18 +304,12 @@ static DSTATUS ff_sd_status(BYTE pdrv)
 
 static DRESULT ff_sd_read(BYTE pdrv, BYTE *buff, DWORD sector, UINT count)
 {
-    for (UINT i = 0; i < count; i++)
-        if (sd_read_block(sector + i, buff + i * s_sd_info.sector_size) != ESP_OK)
-            return RES_ERROR;
-    return RES_OK;
+    return (sd_read_blocks(sector, buff, count) == ESP_OK) ? RES_OK : RES_ERROR;
 }
 
 static DRESULT ff_sd_write(BYTE pdrv, const BYTE *buff, DWORD sector, UINT count)
 {
-    for (UINT i = 0; i < count; i++)
-        if (sd_write_block(sector + i, buff + i * s_sd_info.sector_size) != ESP_OK)
-            return RES_ERROR;
-    return RES_OK;
+    return (sd_write_blocks(sector, buff, count) == ESP_OK) ? RES_OK : RES_ERROR;
 }
 
 static DRESULT ff_sd_ioctl(BYTE pdrv, BYTE cmd, void *buff)
@@ -358,8 +372,16 @@ esp_err_t sdcard_init(void)
     if (ret != ESP_OK) { ESP_LOGE(TAG, "SPI 设备添加失败"); return ret; }
 
     uint8_t p[10]; memset(p, 0xFF, sizeof(p));
-    spi_transaction_t t = { .length = sizeof(p) * 8, .tx_buffer = p };
-    spi_device_transmit(s_spi_device, &t);
+
+    // CS 高电平下发送 80 个时钟脉冲，让 SD 卡完成上电初始化
+    gpio_set_level(SDCARD_CS_PIN, 1);
+    spi_device_acquire_bus(s_spi_device, portMAX_DELAY);
+    for (int i = 0; i < 10; i++) {
+        spi_transaction_t t = { .length = 1 * 8, .tx_buffer = &(uint8_t){0xFF} };
+        spi_device_transmit(s_spi_device, &t);
+    }
+    spi_device_release_bus(s_spi_device);
+    vTaskDelay(pdMS_TO_TICKS(10));  // 等待卡稳定
 
     esp_vfs_fat_conf_t vfs = { .base_path = MOUNT_POINT, .fat_drive = "", .max_files = 5 };
     ret = esp_vfs_fat_register(&vfs, &s_fs);

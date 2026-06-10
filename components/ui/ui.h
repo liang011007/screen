@@ -11,6 +11,7 @@ extern "C" {
 #endif
 
 #include "lvgl.h"
+#include "audio_driver.h"
 
 #include "ui_helpers.h"
 #include "ui_events.h"
@@ -51,6 +52,7 @@ LV_IMG_DECLARE(ui_img_xiayishou_png);    // assets/xiayishou.png
 LV_IMG_DECLARE(ui_img_xunhuan_png);    // assets/xunhuan.png
 LV_IMG_DECLARE(ui_img_zanting_png);    // assets/zanting.png
 LV_IMG_DECLARE(ui_img_yinleliebiao_png);    // assets/yinleliebiao.png
+LV_IMG_DECLARE(ui_img_bofang_png);    // assets/bofang.png
 
 // FONTS
 
