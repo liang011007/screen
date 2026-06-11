@@ -12,6 +12,7 @@ extern "C" {
 
 #include "lvgl.h"
 #include "audio_driver.h"
+#include "wifi.h"
 
 #include "ui_helpers.h"
 #include "ui_events.h"

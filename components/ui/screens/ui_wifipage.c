@@ -4,16 +4,21 @@
 // Project name: SquareLine_Project
 
 #include "../ui.h"
+#include "esp_log.h"
+#include "widgets/label/lv_label.h"
 
 lv_obj_t * ui_wifipage = NULL;
 lv_obj_t * ui_back2 = NULL;
-lv_obj_t * ui_TextArea2 = NULL;
-lv_obj_t * ui_wifissid = NULL;
-lv_obj_t * ui_wifipwd = NULL;
-lv_obj_t * ui_TextArea1 = NULL;
+lv_obj_t * ui_pwd_TextArea = NULL;
+lv_obj_t * ui_wifi_PWD = NULL;
+lv_obj_t * ui_wifi_SSID = NULL;
+lv_obj_t * ui_ssid_TextArea = NULL;
+lv_obj_t *ui_input_view = NULL;
+lv_obj_t *ui_kb = NULL;
 lv_obj_t * ui_updatewifi = NULL;
 lv_obj_t * ui_Label5 = NULL;
 // event funtions
+#define TAG "wifipage"
 void ui_event_back2(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
@@ -23,12 +28,34 @@ void ui_event_back2(lv_event_t * e)
     }
 }
 
-void ui_event_TextArea2(lv_event_t * e)
+
+static void show_keyboard(lv_obj_t *ta)
+{
+    lv_obj_remove_flag(ui_kb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(ui_kb);
+    lv_obj_move_foreground(ui_input_view);
+    lv_keyboard_set_textarea(ui_kb, ta);
+    lv_label_set_text(ui_input_view, lv_textarea_get_text(ta));
+    lv_obj_remove_flag(ui_input_view, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void hide_keyboard(void)
+{
+    lv_obj_add_flag(ui_kb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(ui_input_view, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ui_textarea_cb(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
+    lv_obj_t *textarea = lv_event_get_target(e);
 
-    if(event_code == LV_EVENT_CLICKED) {
-        
+    if (event_code == LV_EVENT_FOCUSED || event_code == LV_EVENT_CLICKED) {
+        show_keyboard(textarea);
+    } else if (event_code == LV_EVENT_DEFOCUSED) {
+        hide_keyboard();
+    } else if (event_code == LV_EVENT_VALUE_CHANGED) {
+        lv_label_set_text(ui_input_view, lv_textarea_get_text(textarea));
     }
 }
 
@@ -37,7 +64,8 @@ void ui_event_updatewifi(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
-        
+        ESP_LOGI(TAG, "开始传输wifi数据..");
+        wifi_data_set(lv_textarea_get_text(ui_ssid_TextArea),lv_textarea_get_text(ui_pwd_TextArea));
     }
 }
 
@@ -60,40 +88,44 @@ void ui_wifipage_screen_init(void)
     lv_obj_set_style_image_recolor(ui_back2, lv_color_hex(0xD4CECE), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_image_recolor_opa(ui_back2, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    ui_TextArea2 = lv_textarea_create(ui_wifipage);
-    lv_obj_set_width(ui_TextArea2, 150);
-    lv_obj_set_height(ui_TextArea2, LV_SIZE_CONTENT);    /// 50
-    lv_obj_set_x(ui_TextArea2, 130);
-    lv_obj_set_y(ui_TextArea2, 40);
-    lv_obj_set_style_text_align(ui_TextArea2, LV_ALIGN_CENTER, 0);
-    lv_textarea_set_placeholder_text(ui_TextArea2, "请输入...");
-    lv_textarea_set_one_line(ui_TextArea2, true);
 
-    ui_wifissid = lv_label_create(ui_wifipage);
-    lv_obj_set_height(ui_wifissid, 25);
-    lv_obj_set_width(ui_wifissid, LV_SIZE_CONTENT);   /// 1
-    lv_obj_set_x(ui_wifissid, -90);
-    lv_obj_set_y(ui_wifissid, 15);
-    lv_obj_set_align(ui_wifissid, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_wifissid, "WIFI SSID:");
+    ui_wifi_SSID = lv_label_create(ui_wifipage);
+    lv_obj_set_height(ui_wifi_SSID, 25);
+    lv_obj_set_width(ui_wifi_SSID, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_x(ui_wifi_SSID, -90);
+    lv_obj_set_y(ui_wifi_SSID, -50);
+    lv_obj_set_align(ui_wifi_SSID, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_wifi_SSID, "WIFI SSID:");
 
-    ui_wifipwd = lv_label_create(ui_wifipage);
-    lv_obj_set_height(ui_wifipwd, 25);
-    lv_obj_set_width(ui_wifipwd, LV_SIZE_CONTENT);   /// 1
-    lv_obj_set_x(ui_wifipwd, -90);
-    lv_obj_set_y(ui_wifipwd, -50);
-    lv_obj_set_align(ui_wifipwd, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_wifipwd, "WIFI PWD:");
+    ui_ssid_TextArea = lv_textarea_create(ui_wifipage);
+    lv_obj_set_width(ui_ssid_TextArea, 150);
+    lv_obj_set_height(ui_ssid_TextArea, LV_SIZE_CONTENT);
+    lv_obj_set_x(ui_ssid_TextArea, 130);
+    lv_obj_set_y(ui_ssid_TextArea, 40);
+    lv_obj_set_style_text_align(ui_ssid_TextArea, LV_ALIGN_CENTER, 0);
+    lv_obj_add_flag(ui_ssid_TextArea, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_textarea_set_placeholder_text(ui_ssid_TextArea, "输入WIFI...");
+    lv_textarea_set_one_line(ui_ssid_TextArea, true);
+    
 
-    ui_TextArea1 = lv_textarea_create(ui_wifipage);
-    lv_obj_set_width(ui_TextArea1, 150);
-    lv_obj_set_height(ui_TextArea1, LV_SIZE_CONTENT);    /// 50
-    lv_obj_set_x(ui_TextArea1, 130);
-    lv_obj_set_y(ui_TextArea1, 110);
-    lv_obj_set_style_text_align(ui_TextArea1, LV_ALIGN_CENTER, 0);
-    lv_textarea_set_placeholder_text(ui_TextArea1, "请输入...");
-    lv_textarea_set_one_line(ui_TextArea1, true);
-    lv_textarea_set_password_mode(ui_TextArea1, true);
+    ui_wifi_PWD = lv_label_create(ui_wifipage);
+    lv_obj_set_height(ui_wifi_PWD, 25);
+    lv_obj_set_width(ui_wifi_PWD, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_x(ui_wifi_PWD, -90);
+    lv_obj_set_y(ui_wifi_PWD, 15);
+    lv_obj_set_align(ui_wifi_PWD, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_wifi_PWD, "WIFI PWD:");
+
+    ui_pwd_TextArea = lv_textarea_create(ui_wifipage);
+    lv_obj_set_width(ui_pwd_TextArea, 150);
+    lv_obj_set_height(ui_pwd_TextArea, LV_SIZE_CONTENT);
+    lv_obj_set_x(ui_pwd_TextArea, 130);
+    lv_obj_set_y(ui_pwd_TextArea, 110);
+    lv_obj_set_style_text_align(ui_pwd_TextArea, LV_ALIGN_CENTER, 0);
+    lv_obj_add_flag(ui_pwd_TextArea, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_textarea_set_placeholder_text(ui_pwd_TextArea, "输入密码...");
+    lv_textarea_set_one_line(ui_pwd_TextArea, true);
+    lv_textarea_set_password_mode(ui_pwd_TextArea, true);
 
     ui_updatewifi = lv_button_create(ui_wifipage);
     lv_obj_set_width(ui_updatewifi, 100);
@@ -108,10 +140,27 @@ void ui_wifipage_screen_init(void)
     lv_obj_set_align(ui_Label5, LV_ALIGN_CENTER);
     lv_label_set_text(ui_Label5, "提交");
 
-    lv_obj_add_event_cb(ui_back2, ui_event_back2, LV_EVENT_ALL, NULL);
-    lv_obj_add_event_cb(ui_TextArea2, ui_event_TextArea2, LV_EVENT_ALL, NULL);
-    lv_obj_add_event_cb(ui_updatewifi, ui_event_updatewifi, LV_EVENT_ALL, NULL);
+    ui_kb = lv_keyboard_create(ui_wifipage);
+    lv_obj_set_size(ui_kb, LV_PCT(100), LV_PCT(75));
+    lv_obj_align(ui_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_add_flag(ui_kb, LV_OBJ_FLAG_HIDDEN);
 
+    ui_input_view = lv_label_create(ui_wifipage);
+    lv_obj_set_size(ui_input_view, LV_PCT(100), LV_PCT(25));
+    lv_obj_align(ui_input_view, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_text_align(ui_input_view, LV_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(ui_input_view, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_color(ui_input_view, lv_color_hex(0x222222), 0);
+    lv_obj_set_style_bg_opa(ui_input_view, 255, 0);
+    lv_obj_set_style_text_font(ui_input_view, ui_font_cnfont20, 0);
+    lv_obj_add_flag(ui_input_view, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(ui_input_view, "");
+
+    lv_obj_add_event_cb(ui_back2, ui_event_back2, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_ssid_TextArea, ui_textarea_cb, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_pwd_TextArea, ui_textarea_cb, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_updatewifi, ui_event_updatewifi, LV_EVENT_ALL, NULL);
+    
 }
 
 void ui_wifipage_screen_destroy(void)
@@ -121,10 +170,10 @@ void ui_wifipage_screen_destroy(void)
     // NULL screen variables
     ui_wifipage = NULL;
     ui_back2 = NULL;
-    ui_TextArea2 = NULL;
-    ui_wifissid = NULL;
-    ui_wifipwd = NULL;
-    ui_TextArea1 = NULL;
+    ui_pwd_TextArea = NULL;
+    ui_wifi_PWD = NULL;
+    ui_wifi_SSID = NULL;
+    ui_ssid_TextArea = NULL;
     ui_updatewifi = NULL;
     ui_Label5 = NULL;
 

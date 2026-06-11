@@ -4,9 +4,7 @@
 #include "spiffs.h"
 #include "ui.h"
 #include "audio_driver.h"
-#include "esp_log.h"
-#include <stdio.h>
-#include <string.h>
+#include "wifi.h"
 #include <sys/dirent.h>
 #include <unistd.h>
 #include <dirent.h>
@@ -20,6 +18,7 @@ void app_main(void)
     display_backlight_off();
     sdcard_init();
     spiffs_init();
+    wifi_init();
     display_driver_init();
     lvgl_init();
     audio_init();

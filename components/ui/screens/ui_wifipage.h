@@ -17,7 +17,7 @@ extern lv_obj_t * ui_wifipage;
 extern void ui_event_back2(lv_event_t * e);
 extern lv_obj_t * ui_back2;
 extern void ui_event_TextArea2(lv_event_t * e);
-extern lv_obj_t * ui_TextArea2;
+extern lv_obj_t * ui_pwd_TextArea;
 extern lv_obj_t * ui_wifissid;
 extern lv_obj_t * ui_wifipwd;
 extern lv_obj_t * ui_TextArea1;

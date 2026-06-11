@@ -4,6 +4,11 @@
 // Project name: SquareLine_Project
 
 #include "../ui.h"
+#include "esp_log.h"
+#include "misc/lv_event.h"
+#include "wifi.h"
+
+static const char *TAG = "weather";
 
 lv_obj_t * ui_weatherpage = NULL;
 lv_obj_t * ui_back1 = NULL;
@@ -15,6 +20,10 @@ lv_obj_t * ui_setcity = NULL;
 lv_obj_t * ui_cityenter = NULL;
 lv_obj_t * ui_submit = NULL;
 lv_obj_t * ui_Label1 = NULL;
+lv_obj_t * kb=NULL;
+lv_obj_t * ime_pinyin=NULL;
+static int last_weather_version = -1;
+static lv_timer_t * weather_timer = NULL;
 // event funtions
 void ui_event_back1(lv_event_t * e)
 {
@@ -34,12 +43,42 @@ void ui_event_weatherset(lv_event_t * e)
     }
 }
 
+void ui_event_textarea(lv_event_t * e)
+{
+    lv_event_code_t event_code = lv_event_get_code(e);
+
+    if(event_code == LV_EVENT_CLICKED||event_code == LV_EVENT_FOCUSED) {
+        _ui_flag_modify(kb, LV_OBJ_FLAG_HIDDEN, _UI_MODIFY_FLAG_REMOVE);
+        lv_keyboard_set_textarea(kb,  ui_cityenter);
+    }else if(event_code == LV_EVENT_DEFOCUSED){
+        _ui_flag_modify(kb, LV_OBJ_FLAG_HIDDEN, _UI_MODIFY_FLAG_ADD);
+    }
+}
 void ui_event_submit(lv_event_t * e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
+        const char *city = lv_textarea_get_text(ui_cityenter);
+        if (city && strlen(city) > 0) {
+            wifi_city_set(city);
+            ESP_LOGI(TAG, "City saved: %s", city);
+            lv_label_set_text_fmt(ui_city, "城市:%s", city);
+            lv_label_set_text(ui_weather, "天气:获取中...");
+            lv_label_set_text(ui_wendu, "温度:获取中...");
+            wifi_weather_request_refresh();
+        }
         _ui_flag_modify(ui_setcity, LV_OBJ_FLAG_HIDDEN, _UI_MODIFY_FLAG_ADD);
+    }
+}
+
+static void weather_timer_cb(lv_timer_t * timer)
+{
+    if (wifi_data.version != last_weather_version) {
+        last_weather_version = wifi_data.version;
+        lv_label_set_text_fmt(ui_city, "城市:%s", wifi_data.city);
+        lv_label_set_text_fmt(ui_weather, "天气:%s", wifi_data.weather);
+        lv_label_set_text_fmt(ui_wendu, "温度:%sC", wifi_data.wendu);
     }
 }
 
@@ -68,7 +107,12 @@ void ui_weatherpage_screen_init(void)
     lv_obj_set_x(ui_city, -17);
     lv_obj_set_y(ui_city, -62);
     lv_obj_set_align(ui_city, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_city, "城市:加载中...");
+    /* 如果已有天气数据，直接显示；否则显示加载中 */
+    if (wifi_weather_is_ready()) {
+        lv_label_set_text_fmt(ui_city, "城市:%s", wifi_data.city);
+    } else {
+        lv_label_set_text(ui_city, "城市:获取中...");
+    }
 
     ui_weather = lv_label_create(ui_weatherpage);
     lv_obj_set_width(ui_weather, LV_SIZE_CONTENT);   /// 1
@@ -76,7 +120,11 @@ void ui_weatherpage_screen_init(void)
     lv_obj_set_x(ui_weather, -16);
     lv_obj_set_y(ui_weather, -11);
     lv_obj_set_align(ui_weather, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_weather, "天气:加载中...");
+    if (wifi_weather_is_ready()) {
+        lv_label_set_text_fmt(ui_weather, "天气:%s", wifi_data.weather);
+    } else {
+        lv_label_set_text(ui_weather, "天气:获取中...");
+    }
 
     ui_wendu = lv_label_create(ui_weatherpage);
     lv_obj_set_width(ui_wendu, LV_SIZE_CONTENT);   /// 1
@@ -84,7 +132,11 @@ void ui_weatherpage_screen_init(void)
     lv_obj_set_x(ui_wendu, -17);
     lv_obj_set_y(ui_wendu, 39);
     lv_obj_set_align(ui_wendu, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_wendu, "温度:加载中...");
+    if (wifi_weather_is_ready()) {
+        lv_label_set_text_fmt(ui_wendu, "温度:%s°C", wifi_data.wendu);
+    } else {
+        lv_label_set_text(ui_wendu, "温度:获取中...");
+    }
 
     ui_weatherset = lv_image_create(ui_weatherpage);
     lv_image_set_src(ui_weatherset, &ui_img_846420454);
@@ -101,6 +153,7 @@ void ui_weatherpage_screen_init(void)
     ui_setcity = lv_obj_create(ui_weatherpage);
     lv_obj_set_width(ui_setcity, lv_pct(100));
     lv_obj_set_height(ui_setcity, lv_pct(100));
+    lv_obj_set_style_bg_color(ui_setcity, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_align(ui_setcity, LV_ALIGN_CENTER);
     lv_obj_add_flag(ui_setcity, LV_OBJ_FLAG_HIDDEN);     /// Flags
     lv_obj_remove_flag(ui_setcity, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
@@ -131,14 +184,43 @@ void ui_weatherpage_screen_init(void)
     lv_obj_set_align(ui_Label1, LV_ALIGN_CENTER);
     lv_label_set_text(ui_Label1, "提交");
 
+    /* 请求天气刷新 */
+    wifi_weather_request_refresh();
+
+    /* 创建拼音输入法 */
+    ime_pinyin = lv_ime_pinyin_create(ui_setcity);
+    lv_obj_set_style_text_font(ime_pinyin, ui_font_cnfont20, 0);
+
+    /* 创建键盘并关联到拼音输入法 */
+    kb = lv_keyboard_create(ui_setcity);
+    lv_ime_pinyin_set_keyboard(ime_pinyin, kb);
+    lv_obj_set_size(kb, LV_PCT(100), LV_PCT(50));
+    lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+
+    /* 调整候选词面板位置和大小 */
+    lv_obj_t * cand_panel = lv_ime_pinyin_get_cand_panel(ime_pinyin);
+    lv_obj_set_size(cand_panel, LV_PCT(100), 40);
+    lv_obj_align_to(cand_panel, kb, LV_ALIGN_OUT_TOP_MID, 0, 0);
+
     lv_obj_add_event_cb(ui_back1, ui_event_back1, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_weatherset, ui_event_weatherset, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_submit, ui_event_submit, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_cityenter, ui_event_textarea, LV_EVENT_ALL, NULL);
 
+    /* 启动定时器：每 2 秒检查天气数据是否更新 */
+    last_weather_version = wifi_data.version;
+    weather_timer = lv_timer_create(weather_timer_cb, 2000, NULL);
 }
+
+
 
 void ui_weatherpage_screen_destroy(void)
 {
+    if (weather_timer) {
+        lv_timer_delete(weather_timer);
+        weather_timer = NULL;
+    }
     if(ui_weatherpage) lv_obj_del(ui_weatherpage);
 
     // NULL screen variables
@@ -152,5 +234,7 @@ void ui_weatherpage_screen_destroy(void)
     ui_cityenter = NULL;
     ui_submit = NULL;
     ui_Label1 = NULL;
+    kb=NULL;
+    ime_pinyin=NULL;
 
 }

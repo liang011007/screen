@@ -30,5 +30,5 @@ idf_component_register(SRCS "screens/ui_mainpage.c"
                             
 
                     INCLUDE_DIRS "." "screens" "fonts" "images" "components"
-                    REQUIRES lvgl audio_driver
+                    REQUIRES lvgl audio_driver web_driver
 )
