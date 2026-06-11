@@ -7,6 +7,7 @@
 
 lv_obj_t * ui_aboutpage = NULL;
 lv_obj_t * ui_back5 = NULL;
+lv_obj_t * img= NULL;
 // event funtions
 void ui_event_back5(lv_event_t * e)
 {
@@ -36,6 +37,11 @@ void ui_aboutpage_screen_init(void)
     lv_obj_set_style_image_recolor(ui_back5, lv_color_hex(0xD4CECE), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_image_recolor_opa(ui_back5, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
+    img = lv_gif_create(ui_aboutpage);
+    lv_gif_set_src(img, "/spiffs/yuexinmiao.gif");
+    lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+
+
     lv_obj_add_event_cb(ui_back5, ui_event_back5, LV_EVENT_ALL, NULL);
 
 }
@@ -47,5 +53,6 @@ void ui_aboutpage_screen_destroy(void)
     // NULL screen variables
     ui_aboutpage = NULL;
     ui_back5 = NULL;
+    img = NULL;
 
 }

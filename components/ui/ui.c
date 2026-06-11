@@ -35,20 +35,6 @@ void ui_init(void)
                                                false, LV_FONT_DEFAULT);
     lv_disp_set_theme(dispp, theme);
 
-    // 从 SPIFFS 读取字库文件到缓冲区
-    FILE *fs = fopen("/spiffs/cnfont20.bin", "rb");
-    if (fs) {
-        fseek(fs, 0, SEEK_END);
-        long fsize = ftell(fs);
-        fseek(fs, 0, SEEK_SET);
-
-        void *font_buf = heap_caps_malloc(fsize, MALLOC_CAP_SPIRAM);
-        if (font_buf) {
-            fread(font_buf, 1, fsize, fs);
-            ui_font_cnfont20 = lv_binfont_create_from_buffer(font_buf, fsize);
-        }
-        fclose(fs);
-    }
     ui_mainpage_screen_init();
     ui_musicpage_screen_init();
     ui_wifipage_screen_init();
